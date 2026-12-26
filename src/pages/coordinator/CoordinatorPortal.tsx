@@ -1,0 +1,756 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Award,
+  Bell,
+  Calendar,
+  CheckCircle2,
+  ClipboardList,
+  Download,
+  Eye,
+  FileSpreadsheet,
+  FileText,
+  GraduationCap,
+  HelpCircle,
+  LayoutGrid,
+  Search,
+  User,
+  UserCheck,
+  Users,
+} from 'lucide-react';
+import { PortalShell, type NavItem } from '../../components/layout/PortalShell';
+import { CriteriaScoreBreakdown } from '../../components/shared/EvaluationCriteriaForm';
+import { NotificationsPage, ProfilePage, SupportTicketsPage } from '../../components/shared/SharedPages';
+import {
+  Badge,
+  BTN_OUTLINE,
+  BTN_PRIMARY,
+  Card,
+  EmptyState,
+  INPUT_CLS,
+  Modal,
+  Pagination,
+  SectionHeader,
+  usePersistedView,
+  useViewMode,
+  ViewToggle,
+} from '../../components/ui/Primitives';
+import { usePortal } from '../../context/PortalContext';
+import { exportToExcel, exportToPDF, formatDate, formatDateTime } from '../../lib/exportUtils';
+import { getCriteriaForStage } from '../../lib/reviewCriteria';
+import { getEnrichedReviewers, getEnrichedStudents, getEnrichedTeams } from '../../services/portalService';
+import type { EnrichedTeam, NotificationItem } from '../../types/portal';
+
+const COORDINATOR_NAV: NavItem[] = [
+  { id: 'dashboard', label: 'Dashboard', shortLabel: 'Dashboard', icon: LayoutGrid, keywords: ['home', 'overview'] },
+  { id: 'students', label: 'All Students', shortLabel: 'Students', icon: GraduationCap, keywords: ['student', 'roll', 'team formation'] },
+  { id: 'teams', label: 'Teams & Projects', shortLabel: 'Teams', icon: Users, keywords: ['team', 'formation', 'project'] },
+  { id: 'schedules', label: 'Review Schedules', icon: Calendar, keywords: ['schedule', 'reviewer'] },
+  { id: 'marks-overview', label: 'Marks Overview', shortLabel: 'Marks', icon: Award, keywords: ['marks', 'overview', 'export'] },
+  { id: 'attendance', label: 'Attendance', shortLabel: 'Attendance', icon: UserCheck, keywords: ['present', 'absent'] },
+  { id: 'submissions', label: 'Uploaded Files', icon: FileText, keywords: ['pdf', 'documents'] },
+  { id: 'notifications', label: 'Notifications', icon: Bell, keywords: ['alert'] },
+  { id: 'profile', label: 'Profile & Account', icon: User, keywords: ['password'] },
+  { id: 'support', label: 'Help & Support', icon: HelpCircle, keywords: ['ticket'] },
+];
+
+const PAGE_SIZE = 12;
+
+export function CoordinatorPortal() {
+  const { session, db, notify, openPdfPreview } = usePortal();
+  const [activeView, setActiveView] = usePersistedView('coordinator', 'dashboard');
+  const [focusedTicketId, setFocusedTicketId] = useState<string | null>(null);
+
+  // Filters
+  const [reviewerFilter, setReviewerFilter] = useState('ALL');
+  const [stuSearch, setStuSearch] = useState('');
+  const [stuPage, setStuPage] = useState(1);
+  const [teamSearch, setTeamSearch] = useState('');
+  const [teamStatusFilter, setTeamStatusFilter] = useState('ALL');
+  const [viewingTeam, setViewingTeam] = useState<EnrichedTeam | null>(null);
+
+  // Marks Overview state
+  const [overviewStageId, setOverviewStageId] = useState('');
+  const [overviewOrder, setOverviewOrder] = useState<'roll' | 'team'>('roll');
+  const [overviewSearch, setOverviewSearch] = useState('');
+  const [overviewViewMode, setOverviewViewMode] = useViewMode('coord_marks_overview', 'table');
+
+  // Attendance state
+  const [attStageId, setAttStageId] = useState('');
+  const [attSearch, setAttSearch] = useState('');
+  const [attStatusFilter, setAttStatusFilter] = useState('ALL');
+
+  // Uploaded Files state
+  const [subStageId, setSubStageId] = useState('');
+  const [subSearch, setSubSearch] = useState('');
+  const [subStatusFilter, setSubStatusFilter] = useState('ALL');
+  const [subViewMode, setSubViewMode] = useViewMode('coord_submissions', 'table');
+
+  const students = useMemo(() => (db ? getEnrichedStudents(db) : []), [db]);
+  const reviewers = useMemo(() => (db ? getEnrichedReviewers(db) : []), [db]);
+  const teams = useMemo(() => (db ? getEnrichedTeams(db) : []), [db]);
+  const stages = useMemo(() => (db ? [...db.review_stages].sort((a, b) => a.stage_number - b.stage_number) : []), [db]);
+
+  if (!db || !session) return null;
+
+  const activeOverviewStage = stages.find((s) => s.id === overviewStageId) ?? stages[0];
+  const activeAttStage = stages.find((s) => s.id === attStageId) ?? stages[0];
+  const activeSubStage = stages.find((s) => s.id === subStageId) ?? stages[0];
+
+  const filteredStudents = students.filter((s) => {
+    if (reviewerFilter !== 'ALL' && s.reviewer?.id !== reviewerFilter) return false;
+    const q = stuSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      s.student.student_name.toLowerCase().includes(q) ||
+      s.student.roll_number.toLowerCase().includes(q) ||
+      s.student.email.toLowerCase().includes(q) ||
+      (s.team?.team_name ?? '').toLowerCase().includes(q) ||
+      (s.project?.project_code ?? '').toLowerCase().includes(q) ||
+      (s.reviewer?.faculty_name ?? '').toLowerCase().includes(q)
+    );
+  });
+  const totalStudentPages = Math.max(1, Math.ceil(filteredStudents.length / PAGE_SIZE));
+  const pagedStudents = filteredStudents.slice((stuPage - 1) * PAGE_SIZE, stuPage * PAGE_SIZE);
+
+  const filteredTeams = teams.filter((t) => {
+    if (reviewerFilter !== 'ALL' && t.reviewer?.id !== reviewerFilter && !t.members.some((m) => m.student.reviewer_id === reviewerFilter)) {
+      return false;
+    }
+    if (teamStatusFilter !== 'ALL' && t.teamStatus !== teamStatusFilter) return false;
+    const q = teamSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      t.team.team_name.toLowerCase().includes(q) ||
+      (t.project?.project_code ?? '').toLowerCase().includes(q) ||
+      (t.project?.title ?? '').toLowerCase().includes(q) ||
+      (t.reviewer?.faculty_name ?? '').toLowerCase().includes(q) ||
+      t.members.some((m) => m.student.student_name.toLowerCase().includes(q) || m.student.roll_number.toLowerCase().includes(q))
+    );
+  });
+
+  const formedStudentsCount = students.filter((s) => Boolean(s.team)).length;
+  const finalizedTeamsCount = teams.filter((t) => t.team.is_finalized).length;
+  const publishedMarksCount = db.evaluation_marks.filter((m) => m.is_published).length;
+  const verifiedDocsCount = db.submissions.filter((s) => s.status === 'verified').length;
+
+  const handleNotificationNavigate = (n: NotificationItem) => {
+    if (!n.target_view) return;
+    if (n.target_view === 'support' && n.target_record_id) setFocusedTicketId(n.target_record_id);
+    setActiveView(n.target_view);
+  };
+
+  return (
+    <PortalShell
+      workspaceLabel="Coordinator Workspace (Read-Only)"
+      navItems={COORDINATOR_NAV}
+      mobileBottomNavIds={['dashboard', 'students', 'marks-overview', 'attendance']}
+      activeView={activeView}
+      onSelectView={setActiveView}
+    >
+      {/* ==================== DASHBOARD ==================== */}
+      {activeView === 'dashboard' && (
+        <div className="flex flex-col gap-4">
+          <Card className="p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="font-label text-[11px] uppercase tracking-[0.06em] text-primary">
+                Coordinator Workspace • Read-Only • GE23627 • 2026–2027
+              </p>
+              <h1 className="font-headline text-display-md-mobile sm:text-display-md text-on-surface mt-0.5">
+                Welcome, {session.user.full_name}
+              </h1>
+              <p className="font-body text-body-sm text-on-surface-muted mt-1">
+                Monitor all students, team formation, reviewer schedules, marks, attendance, and uploaded files across all reviewers.
+              </p>
+            </div>
+            <Badge tone="primary">Read-Only Oversight</Badge>
+          </Card>
+
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3.5">
+            <Card className="p-4 flex flex-col gap-1.5">
+              <span className="font-body text-body-sm text-on-surface-muted">Total Students</span>
+              <p className="font-headline text-headline-md text-on-surface tabular-nums">{students.length}</p>
+              <span className="font-body text-[12px] text-primary">{formedStudentsCount} in teams • {students.length - formedStudentsCount} ungrouped</span>
+            </Card>
+            <Card className="p-4 flex flex-col gap-1.5">
+              <span className="font-body text-body-sm text-on-surface-muted">Teams &amp; Finalization</span>
+              <p className="font-headline text-headline-md text-on-surface tabular-nums">{teams.length}</p>
+              <span className="font-body text-[12px] text-success">{finalizedTeamsCount} finalized</span>
+            </Card>
+            <Card className="p-4 flex flex-col gap-1.5">
+              <span className="font-body text-body-sm text-on-surface-muted">Published Marks</span>
+              <p className="font-headline text-headline-md text-primary tabular-nums">{publishedMarksCount}</p>
+              <span className="font-body text-[12px] text-on-surface-muted">{db.evaluation_marks.length} total entries</span>
+            </Card>
+            <Card className="p-4 flex flex-col gap-1.5">
+              <span className="font-body text-body-sm text-on-surface-muted">Uploaded PDFs</span>
+              <p className="font-headline text-headline-md text-on-surface tabular-nums">{db.submissions.length}</p>
+              <span className="font-body text-[12px] text-success">{verifiedDocsCount} verified</span>
+            </Card>
+          </div>
+
+          <Card className="p-5 flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-headline text-headline-md text-on-surface">Reviewer Progress Summary</h2>
+              <button type="button" onClick={() => setActiveView('marks-overview')} className="font-label text-label-sm text-primary hover:underline">
+                Open Marks Overview →
+              </button>
+            </div>
+            <div className="overflow-x-auto rounded-md border border-outline-subtle">
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-surface-canvas border-b border-outline-subtle">
+                  <tr>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Faculty</th>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Students</th>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Teams</th>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Schedules Published</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-subtle">
+                  {reviewers.map((r) => {
+                    const pubCount = db.review_schedules.filter((s) => s.reviewer_id === r.reviewer.id && s.status === 'published').length;
+                    return (
+                      <tr key={r.reviewer.id}>
+                        <td className="px-4 py-2.5">
+                          <p className="font-label text-body-sm font-bold text-on-surface">{r.reviewer.faculty_name}</p>
+                          <p className="font-mono text-[11px] text-primary">{r.reviewer.faculty_id}</p>
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-[12px] tabular-nums">{r.assignedStudentsCount}</td>
+                        <td className="px-4 py-2.5 font-mono text-[12px] tabular-nums">{r.assignedTeams.length}</td>
+                        <td className="px-4 py-2.5"><Badge tone={pubCount > 0 ? 'success' : 'neutral'}>{pubCount} / {stages.length}</Badge></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* ==================== ALL STUDENTS & TEAM FORMATION STATUS ==================== */}
+      {activeView === 'students' && (
+        <div className="flex flex-col gap-4">
+          <SectionHeader
+            eyebrow="All Reviewers • Read-Only"
+            title={`All Students (${filteredStudents.length})`}
+            subtitle="Inspect every student's mapped reviewer, team formation status, and Final Project ID."
+            actions={
+              <>
+                <div className="relative w-full sm:w-60">
+                  <Search className="w-4 h-4 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    value={stuSearch}
+                    onChange={(e) => { setStuSearch(e.target.value); setStuPage(1); }}
+                    placeholder="Search roll no, name, team..."
+                    className={`${INPUT_CLS} pl-9 py-1.5`}
+                  />
+                </div>
+                <select
+                  value={reviewerFilter}
+                  onChange={(e) => { setReviewerFilter(e.target.value); setStuPage(1); }}
+                  className="px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm"
+                >
+                  <option value="ALL">All Reviewers</option>
+                  {reviewers.map((r) => (
+                    <option key={r.reviewer.id} value={r.reviewer.id}>{r.reviewer.faculty_id} — {r.reviewer.faculty_name}</option>
+                  ))}
+                </select>
+              </>
+            }
+          />
+          <Card className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead className="bg-surface-canvas border-b border-outline-subtle">
+                <tr>
+                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Roll Number</th>
+                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Student</th>
+                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Reviewer</th>
+                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Team Formation</th>
+                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Project ID</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-outline-subtle">
+                {pagedStudents.map((s) => (
+                  <tr key={s.student.id}>
+                    <td className="px-4 py-2.5 font-mono text-[11px] text-primary whitespace-nowrap">{s.student.roll_number}</td>
+                    <td className="px-4 py-2.5">
+                      <p className="font-label text-body-sm font-bold text-on-surface">{s.student.student_name}</p>
+                      <p className="font-body text-[11px] text-on-surface-muted">{s.student.bucket || s.student.section}</p>
+                    </td>
+                    <td className="px-4 py-2.5 font-body text-[12px]">{s.reviewer ? `${s.reviewer.faculty_name} (${s.reviewer.faculty_id})` : 'Unassigned'}</td>
+                    <td className="px-4 py-2.5">
+                      {s.team ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge tone={s.team.is_finalized ? 'success' : 'warning'}>{s.team.is_finalized ? 'Finalized' : 'Forming'}</Badge>
+                          <span className="font-body text-[12px] text-on-surface">{s.team.team_name}</span>
+                        </div>
+                      ) : (
+                        <Badge tone="neutral">No Team</Badge>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-[11px] text-primary">{s.project?.project_code ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+          {filteredStudents.length > PAGE_SIZE && (
+            <Pagination page={stuPage} totalPages={totalStudentPages} totalItems={filteredStudents.length} onPageChange={setStuPage} />
+          )}
+        </div>
+      )}
+
+      {/* ==================== TEAMS & PROJECTS ==================== */}
+      {activeView === 'teams' && (
+        <div className="flex flex-col gap-4">
+          <SectionHeader
+            eyebrow="Team Formation & Projects • Read-Only"
+            title={`Teams & Projects (${filteredTeams.length})`}
+            actions={
+              <>
+                <input type="search" value={teamSearch} onChange={(e) => setTeamSearch(e.target.value)} placeholder="Search team, project ID..." className={`${INPUT_CLS} w-56 py-1.5`} />
+                <select value={teamStatusFilter} onChange={(e) => setTeamStatusFilter(e.target.value)} className="px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
+                  <option value="ALL">All Statuses</option>
+                  <option value="Finalized">Finalized</option>
+                  <option value="Ready to Finalize">Ready to Finalize</option>
+                  <option value="Waiting for Member">Waiting for Member</option>
+                </select>
+                <select value={reviewerFilter} onChange={(e) => setReviewerFilter(e.target.value)} className="px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
+                  <option value="ALL">All Reviewers</option>
+                  {reviewers.map((r) => <option key={r.reviewer.id} value={r.reviewer.id}>{r.reviewer.faculty_id} — {r.reviewer.faculty_name}</option>)}
+                </select>
+              </>
+            }
+          />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredTeams.map((t) => (
+              <Card key={t.team.id} className="p-4 flex flex-col justify-between gap-3">
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge tone={t.project ? 'success' : 'warning'} mono>{t.project?.project_code ?? 'No Project ID'}</Badge>
+                    <Badge tone={t.team.is_finalized ? 'success' : 'primary'}>{t.teamStatus}</Badge>
+                  </div>
+                  <h2 className="font-headline text-title-md text-on-surface">{t.team.team_name}</h2>
+                  <p className="font-body text-[12px] text-on-surface-muted">{t.project?.title ?? 'Project not created yet'}</p>
+                  <p className="font-body text-[12px] text-primary">Reviewer: {t.reviewer?.faculty_name ?? 'Unassigned'}</p>
+                  <p className="font-body text-[11px] text-on-surface-muted">
+                    {t.members.map((m) => `${m.student.student_name} (${m.student.roll_number})`).join(', ')}
+                  </p>
+                </div>
+                <div className="pt-2 border-t border-outline-subtle flex justify-end">
+                  <button type="button" onClick={() => setViewingTeam(t)} className="inline-flex items-center gap-1 font-label text-label-sm text-primary hover:underline">
+                    <Eye className="w-3.5 h-3.5" /> View Details
+                  </button>
+                </div>
+              </Card>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== REVIEW SCHEDULES ==================== */}
+      {activeView === 'schedules' && (
+        <div className="flex flex-col gap-4">
+          <SectionHeader eyebrow="All Reviewers • Read-Only" title="Reviewer-Wise Schedules" />
+          <Card className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead className="bg-surface-canvas border-b border-outline-subtle">
+                <tr>
+                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Reviewer</th>
+                  {stages.map((s) => (
+                    <th key={s.id} className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">{s.name}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-outline-subtle">
+                {reviewers.map((r) => (
+                  <tr key={r.reviewer.id}>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <p className="font-label text-body-sm font-bold text-on-surface">{r.reviewer.faculty_name}</p>
+                      <p className="font-mono text-[11px] text-primary">{r.reviewer.faculty_id}</p>
+                    </td>
+                    {stages.map((stg) => {
+                      const sch = db.review_schedules.find((s) => s.reviewer_id === r.reviewer.id && s.stage_id === stg.id);
+                      return (
+                        <td key={stg.id} className="px-4 py-3 align-top">
+                          {sch ? (
+                            <div className="flex flex-col gap-1">
+                              <Badge tone={sch.status === 'published' ? 'success' : 'warning'}>{sch.status}</Badge>
+                              <span className="font-mono text-[11px] tabular-nums">{formatDate(sch.scheduled_date)}</span>
+                              <span className="font-body text-[11px] text-on-surface-muted">{sch.start_time} – {sch.end_time}</span>
+                              <span className="font-body text-[11px] text-primary">{sch.venue}</span>
+                            </div>
+                          ) : (
+                            <span className="font-body text-[11px] text-on-surface-muted">Not scheduled</span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        </div>
+      )}
+
+      {/* ==================== MARKS OVERVIEW (All Reviewers, Read-Only) ==================== */}
+      {activeView === 'marks-overview' && activeOverviewStage && (() => {
+        const criteria = getCriteriaForStage(activeOverviewStage);
+        const rows = students
+          .filter((s) => reviewerFilter === 'ALL' || s.reviewer?.id === reviewerFilter)
+          .map((s) => {
+            const ev = s.team ? db.evaluations.find((e) => e.team_id === s.team!.id && e.stage_id === activeOverviewStage.id) ?? null : null;
+            const mark = ev ? db.evaluation_marks.find((m) => m.evaluation_id === ev.id && m.student_id === s.student.id) ?? null : null;
+            return {
+              student: s.student,
+              reviewer: s.reviewer,
+              teamDisplay: s.project?.project_code ?? s.team?.team_name ?? 'No Team',
+              mark,
+            };
+          })
+          .filter((r) => {
+            const q = overviewSearch.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              r.student.student_name.toLowerCase().includes(q) ||
+              r.student.roll_number.toLowerCase().includes(q) ||
+              r.teamDisplay.toLowerCase().includes(q)
+            );
+          })
+          .sort((a, b) => (overviewOrder === 'team' ? a.teamDisplay.localeCompare(b.teamDisplay) : a.student.roll_number.localeCompare(b.student.roll_number)));
+
+        const exportOverview = (format: 'excel' | 'pdf') => {
+          const cols = [
+            { header: 'Team / Project ID', key: 'team' },
+            { header: 'Student', key: 'student' },
+            { header: 'Reg No', key: 'reg_no' },
+            { header: 'Reviewer', key: 'reviewer' },
+            ...criteria.map((c) => ({ header: `${c.label} (${c.max_marks ?? activeOverviewStage.max_marks})`, key: c.key })),
+            { header: `Total (${activeOverviewStage.max_marks})`, key: 'total' },
+            { header: 'Status', key: 'status' },
+          ];
+          const exportRows = rows.map((r) => {
+            const out: Record<string, unknown> = {
+              team: r.teamDisplay,
+              student: r.student.student_name,
+              reg_no: r.student.roll_number,
+              reviewer: r.reviewer?.faculty_name ?? '—',
+              total: r.mark ? r.mark.marks_obtained : '—',
+              status: r.mark ? (r.mark.is_published ? 'Published' : 'Draft') : 'Pending',
+            };
+            criteria.forEach((c) => {
+              out[c.key] = r.mark?.criteria_scores?.[c.key] ?? '—';
+            });
+            return out;
+          });
+          if (format === 'excel') exportToExcel(`Coordinator_Marks_${activeOverviewStage.name}`, activeOverviewStage.name, cols, exportRows);
+          else exportToPDF(`Coordinator_Marks_${activeOverviewStage.name}`, `Coordinator Marks Overview — ${activeOverviewStage.name}`, 'All Reviewers', cols, exportRows);
+          notify(`Exported Marks Overview (${format.toUpperCase()})`, 'success');
+        };
+
+        return (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="font-headline text-headline-lg text-on-surface">Marks Overview (All Reviewers)</h1>
+                <p className="font-body text-body-sm text-on-surface-muted mt-0.5">Read-only criterion-wise marks across every student and reviewer.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => exportOverview('excel')} className={BTN_OUTLINE}><FileSpreadsheet className="w-4 h-4" /> Excel</button>
+                <button type="button" onClick={() => exportOverview('pdf')} className={BTN_PRIMARY}><Download className="w-4 h-4" /> PDF</button>
+              </div>
+            </div>
+
+            <Card className="p-4 flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap gap-2">
+                  {stages.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setOverviewStageId(s.id)}
+                      className={`px-4 py-1.5 rounded-full font-label text-[12px] ${s.id === activeOverviewStage.id ? 'bg-primary text-on-primary' : 'bg-primary-container/50 text-primary'}`}
+                    >
+                      {s.name}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center p-1 rounded-full bg-surface-canvas border border-outline-subtle">
+                    <button type="button" onClick={() => setOverviewOrder('roll')} className={`px-3 py-1 rounded-full font-label text-[11px] ${overviewOrder === 'roll' ? 'bg-primary text-on-primary' : 'text-on-surface-muted'}`}>Roll No</button>
+                    <button type="button" onClick={() => setOverviewOrder('team')} className={`px-3 py-1 rounded-full font-label text-[11px] ${overviewOrder === 'team' ? 'bg-primary text-on-primary' : 'text-on-surface-muted'}`}>Team ID</button>
+                  </div>
+                  <ViewToggle mode={overviewViewMode} onChange={setOverviewViewMode} />
+                </div>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <input type="search" value={overviewSearch} onChange={(e) => setOverviewSearch(e.target.value)} placeholder="Search team, student, roll no..." className={`${INPUT_CLS} flex-1 rounded-full`} />
+                <select value={reviewerFilter} onChange={(e) => setReviewerFilter(e.target.value)} className="px-4 py-2 border border-outline rounded-full bg-surface font-body text-body-sm">
+                  <option value="ALL">All Reviewers</option>
+                  {reviewers.map((r) => <option key={r.reviewer.id} value={r.reviewer.id}>{r.reviewer.faculty_id} — {r.reviewer.faculty_name}</option>)}
+                </select>
+              </div>
+            </Card>
+
+            {overviewViewMode === 'table' ? (
+              <Card className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-surface-canvas border-b border-outline-subtle">
+                    <tr>
+                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Team</th>
+                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Student</th>
+                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Reg No</th>
+                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Reviewer</th>
+                      {criteria.map((c) => (
+                        <th key={c.key} className="px-3 py-2.5 font-label text-[10px] uppercase text-on-surface-muted text-center">{c.label.slice(0, 4)}</th>
+                      ))}
+                      <th className="px-3.5 py-2.5 font-label text-[10px] uppercase text-primary text-center">TOT</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-outline-subtle">
+                    {rows.map((r) => (
+                      <tr key={r.student.id}>
+                        <td className="px-4 py-3 font-mono text-[12px] font-bold text-primary whitespace-nowrap">{r.teamDisplay}</td>
+                        <td className="px-4 py-3 font-label text-body-sm font-bold whitespace-nowrap">{r.student.student_name}</td>
+                        <td className="px-4 py-3 font-mono text-[12px] text-on-surface-muted whitespace-nowrap">{r.student.roll_number}</td>
+                        <td className="px-4 py-3 font-body text-body-sm text-primary whitespace-nowrap">{r.reviewer?.faculty_name ?? '—'}</td>
+                        {criteria.map((c) => (
+                          <td key={c.key} className="px-3 py-3 font-mono text-center tabular-nums">{r.mark?.criteria_scores?.[c.key] ?? '—'}</td>
+                        ))}
+                        <td className="px-3.5 py-3 font-headline text-title-md text-primary text-center tabular-nums">{r.mark ? r.mark.marks_obtained : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Card>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {rows.map((r) => (
+                  <Card key={r.student.id} className="p-4 flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge tone="primary" mono>{r.student.roll_number}</Badge>
+                      <span className="font-mono text-[12px] text-on-surface-muted">{r.teamDisplay}</span>
+                    </div>
+                    <h2 className="font-headline text-title-md text-on-surface">{r.student.student_name}</h2>
+                    <p className="font-body text-[12px] text-primary">Reviewer: {r.reviewer?.faculty_name ?? '—'}</p>
+                    <CriteriaScoreBreakdown stage={activeOverviewStage} criteriaScores={r.mark?.criteria_scores} total={r.mark?.marks_obtained ?? 0} maxMarks={activeOverviewStage.max_marks} />
+                  </Card>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* ==================== ATTENDANCE (All Reviewers, Read-Only) ==================== */}
+      {activeView === 'attendance' && activeAttStage && (
+        <div className="flex flex-col gap-4">
+          <SectionHeader
+            eyebrow="All Reviewers • Read-Only"
+            title="Student Attendance"
+            actions={
+              <>
+                <select value={attStageId || activeAttStage.id} onChange={(e) => setAttStageId(e.target.value)} className="px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
+                  {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+                <select value={attStatusFilter} onChange={(e) => setAttStatusFilter(e.target.value)} className="px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
+                  <option value="ALL">All Statuses</option>
+                  <option value="present">Present</option>
+                  <option value="absent">Absent</option>
+                  <option value="excused">Excused</option>
+                </select>
+                <input type="search" value={attSearch} onChange={(e) => setAttSearch(e.target.value)} placeholder="Search roll no, name..." className={`${INPUT_CLS} w-52 py-1.5`} />
+              </>
+            }
+          />
+          <Card className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead className="bg-surface-canvas border-b border-outline-subtle">
+                <tr>
+                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Roll No</th>
+                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Student</th>
+                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Reviewer</th>
+                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Date</th>
+                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-outline-subtle">
+                {students
+                  .filter((s) => reviewerFilter === 'ALL' || s.reviewer?.id === reviewerFilter)
+                  .map((s) => ({
+                    s,
+                    att: db.attendance.find((a) => a.stage_id === activeAttStage.id && a.student_id === s.student.id) ?? null,
+                  }))
+                  .filter(({ s, att }) => {
+                    if (attStatusFilter !== 'ALL' && (att?.status ?? 'none') !== attStatusFilter) return false;
+                    const q = attSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return s.student.student_name.toLowerCase().includes(q) || s.student.roll_number.toLowerCase().includes(q);
+                  })
+                  .map(({ s, att }) => (
+                    <tr key={s.student.id}>
+                      <td className="px-4 py-2.5 font-mono text-[11px] text-primary">{s.student.roll_number}</td>
+                      <td className="px-4 py-2.5 font-label text-body-sm font-bold">{s.student.student_name}</td>
+                      <td className="px-4 py-2.5 font-body text-[12px]">{s.reviewer?.faculty_name ?? '—'}</td>
+                      <td className="px-4 py-2.5 font-mono text-[11px]">{att ? formatDate(att.review_date) : '—'}</td>
+                      <td className="px-4 py-2.5">
+                        <Badge tone={att?.status === 'present' ? 'success' : att?.status === 'absent' ? 'error' : att?.status === 'excused' ? 'warning' : 'neutral'}>
+                          {att ? att.status : 'Not Marked'}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </Card>
+        </div>
+      )}
+
+      {/* ==================== UPLOADED FILES (All Reviewers, Read-Only) ==================== */}
+      {activeView === 'submissions' && activeSubStage && (() => {
+        const docColumns = activeSubStage.required_files && activeSubStage.required_files.length > 0 ? activeSubStage.required_files : ['Review PDF'];
+        const stageSubs = db.submissions.filter((s) => s.stage_id === activeSubStage.id);
+        const rows = teams
+          .filter((t) => reviewerFilter === 'ALL' || t.reviewer?.id === reviewerFilter)
+          .filter((t) => {
+            const q = subSearch.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              t.team.team_name.toLowerCase().includes(q) ||
+              (t.project?.project_code ?? '').toLowerCase().includes(q) ||
+              (t.reviewer?.faculty_name ?? '').toLowerCase().includes(q)
+            );
+          });
+
+        return (
+          <div className="flex flex-col gap-4">
+            <SectionHeader
+              eyebrow="All Reviewers • Read-Only"
+              title="Uploaded Files"
+              actions={<ViewToggle mode={subViewMode} onChange={setSubViewMode} />}
+            />
+            <div className="flex flex-wrap gap-2">
+              {stages.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setSubStageId(s.id)}
+                  className={`px-4 py-1.5 rounded-full font-label text-[12px] ${s.id === activeSubStage.id ? 'bg-primary text-on-primary' : 'bg-surface border border-outline-subtle text-on-surface'}`}
+                >
+                  {s.name}
+                </button>
+              ))}
+            </div>
+            <Card className="p-3.5 flex flex-col sm:flex-row gap-2.5">
+              <input type="search" value={subSearch} onChange={(e) => setSubSearch(e.target.value)} placeholder="Search team, project ID, reviewer..." className={`${INPUT_CLS} flex-1 rounded-full`} />
+              <select value={reviewerFilter} onChange={(e) => setReviewerFilter(e.target.value)} className="px-4 py-2 border border-outline rounded-full bg-surface font-body text-body-sm">
+                <option value="ALL">All Reviewers</option>
+                {reviewers.map((r) => <option key={r.reviewer.id} value={r.reviewer.id}>{r.reviewer.faculty_id} — {r.reviewer.faculty_name}</option>)}
+              </select>
+              <select value={subStatusFilter} onChange={(e) => setSubStatusFilter(e.target.value)} className="px-4 py-2 border border-outline rounded-full bg-surface font-body text-body-sm">
+                <option value="ALL">All Statuses</option>
+                <option value="verified">Verified</option>
+                <option value="pending_verification">Pending</option>
+                <option value="resubmission_requested">Rejected</option>
+              </select>
+            </Card>
+            {rows.length === 0 ? (
+              <EmptyState icon={<AlertCircle className="w-5 h-5" />} title="No matching teams" description="Adjust filters to view uploaded files." />
+            ) : (
+              <Card className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-surface-canvas border-b border-outline-subtle">
+                    <tr>
+                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Team</th>
+                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Reviewer</th>
+                      {docColumns.map((d) => (
+                        <th key={d} className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">{d}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-outline-subtle">
+                    {rows.map((t) => {
+                      const teamSubs = stageSubs.filter((s) => s.team_id === t.team.id);
+                      return (
+                        <tr key={t.team.id}>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <p className="font-mono text-[12px] font-bold text-primary">{t.project?.project_code ?? t.team.team_name}</p>
+                            <p className="font-body text-[11px] text-on-surface-muted">{t.team.team_name}</p>
+                          </td>
+                          <td className="px-4 py-3 font-body text-body-sm text-primary whitespace-nowrap">{t.reviewer?.faculty_name ?? '—'}</td>
+                          {docColumns.map((d) => {
+                            const sub = teamSubs.find((s) => s.document_label === d) ?? (d === 'Review PDF' ? teamSubs[0] : undefined);
+                            if (subStatusFilter !== 'ALL' && sub?.status !== subStatusFilter) {
+                              return <td key={d} className="px-4 py-3 text-on-surface-muted text-[12px]">—</td>;
+                            }
+                            return (
+                              <td key={d} className="px-4 py-3">
+                                {!sub ? (
+                                  <Badge tone="warning">Missing</Badge>
+                                ) : (
+                                  <div className="flex items-center gap-2">
+                                    <Badge tone={sub.status === 'verified' ? 'success' : sub.status === 'resubmission_requested' ? 'error' : 'warning'}>
+                                      {sub.status === 'pending_verification' ? 'Pending' : sub.status.replace(/_/g, ' ')}
+                                    </Badge>
+                                    <button
+                                      type="button"
+                                      onClick={() => void openPdfPreview(sub.file_path, sub.file_name)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface border border-outline text-primary font-label text-[11px] hover:bg-primary-container"
+                                    >
+                                      <Eye className="w-3.5 h-3.5" /> Preview
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </Card>
+            )}
+          </div>
+        );
+      })()}
+
+      {activeView === 'notifications' && <NotificationsPage heading="Coordinator Notifications" onNavigateNotification={handleNotificationNavigate} />}
+      {activeView === 'profile' && <ProfilePage />}
+      {activeView === 'support' && <SupportTicketsPage initialTicketId={focusedTicketId} />}
+
+      <Modal
+        open={Boolean(viewingTeam)}
+        onClose={() => setViewingTeam(null)}
+        title={viewingTeam?.project?.title ?? viewingTeam?.team.team_name ?? 'Team Details'}
+        subtitle={viewingTeam ? `Team: ${viewingTeam.team.team_name} • Project ID: ${viewingTeam.project?.project_code ?? 'Not Created'}` : ''}
+        maxWidth="max-w-2xl"
+      >
+        {viewingTeam && (
+          <div className="flex flex-col gap-3">
+            {viewingTeam.project && (
+              <div className="p-3.5 rounded-md bg-surface-canvas border border-outline-subtle">
+                <p className="font-label text-[11px] uppercase text-primary">Abstract</p>
+                <p className="font-body text-body-sm text-on-surface mt-1 whitespace-pre-wrap">{viewingTeam.project.abstract}</p>
+              </div>
+            )}
+            <div className="flex flex-col gap-2">
+              {viewingTeam.members.map((m) => (
+                <div key={m.student.id} className="p-3 rounded-md bg-surface-canvas border border-outline-subtle flex items-center justify-between">
+                  <div>
+                    <p className="font-label text-body-sm font-bold text-on-surface">{m.student.student_name}</p>
+                    <p className="font-mono text-[11px] text-primary">{m.student.roll_number} • {m.student.email}</p>
+                  </div>
+                  <Badge tone={m.membership.is_leader ? 'primary' : 'neutral'}>{m.membership.is_leader ? 'Leader' : 'Member'}</Badge>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </Modal>
+    </PortalShell>
+  );
+}

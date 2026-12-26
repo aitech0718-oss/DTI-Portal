@@ -1,0 +1,1001 @@
+import { STORAGE_BUCKET, isSupabaseConfigured, supabase } from '../lib/supabase';
+import { getStageMaxMarks, validateCriteriaScores } from '../lib/reviewCriteria';
+import type {
+  AttendanceStatus,
+  AuthSession,
+  BulkPublishSummary,
+  EnrichedReviewer,
+  EnrichedStudent,
+  EnrichedTeam,
+  PortalDatabase,
+  PriorityLevel,
+  Profile,
+  Reviewer,
+  SchedulePublicationStatus,
+  Student,
+  SubmissionStatus,
+  TaskStatus,
+  TeamPreview,
+  TicketStatus,
+} from '../types/portal';
+
+const GENERIC_LOGIN_ERROR = 'Invalid login ID or password.';
+
+function assertConfigured() {
+  if (!isSupabaseConfigured) {
+    throw new Error('Supabase is not configured. Check VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env.');
+  }
+}
+
+async function fetchSessionByAuthUser(authUserId: string): Promise<AuthSession | null> {
+  const { data: profile, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('auth_user_id', authUserId)
+    .maybeSingle();
+
+  if (error || !profile) return null;
+  if (profile.account_status !== 'active') return null;
+
+  const [stuRes, revRes] = await Promise.all([
+    supabase.from('students').select('*').eq('auth_user_id', authUserId).maybeSingle(),
+    supabase.from('reviewers').select('*').eq('auth_user_id', authUserId).maybeSingle(),
+  ]);
+
+  return {
+    auth_user_id: authUserId,
+    user: profile as Profile,
+    student: (stuRes.data as Student | null) ?? null,
+    reviewer: (revRes.data as Reviewer | null) ?? null,
+  };
+}
+
+// ============================================================================
+// AUTHENTICATION (Email, Roll Number, or Faculty ID via Edge Function)
+// ============================================================================
+export async function restoreSession(): Promise<AuthSession | null> {
+  assertConfigured();
+  const { data } = await supabase.auth.getSession();
+  const authUserId = data.session?.user?.id;
+  if (!authUserId) return null;
+  return fetchSessionByAuthUser(authUserId);
+}
+
+export async function signInWithIdentifier(identifier: string, password: string): Promise<AuthSession> {
+  assertConfigured();
+  const cleanId = identifier.trim();
+  if (!cleanId || !password) {
+    throw new Error(GENERIC_LOGIN_ERROR);
+  }
+
+  // Prefer secure server-side Edge Function (supports email, roll number, faculty ID)
+  const { data: fnData, error: fnError } = await supabase.functions.invoke('resolve-login', {
+    body: { identifier: cleanId, password },
+  });
+
+  if (!fnError && fnData?.access_token && fnData?.refresh_token) {
+    const { data: sessionRes, error: setErr } = await supabase.auth.setSession({
+      access_token: fnData.access_token,
+      refresh_token: fnData.refresh_token,
+    });
+    if (setErr || !sessionRes.user) throw new Error(GENERIC_LOGIN_ERROR);
+    const sess = await fetchSessionByAuthUser(sessionRes.user.id);
+    if (!sess) throw new Error(GENERIC_LOGIN_ERROR);
+    return sess;
+  }
+
+  // If identifier is an email and Edge Function isn't deployed yet, fall back safely to standard Supabase Auth email login
+  if (cleanId.includes('@')) {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: cleanId.toLowerCase(),
+      password,
+    });
+    if (error || !data.user) throw new Error(GENERIC_LOGIN_ERROR);
+    const sess = await fetchSessionByAuthUser(data.user.id);
+    if (!sess) {
+      await supabase.auth.signOut();
+      throw new Error(GENERIC_LOGIN_ERROR);
+    }
+    return sess;
+  }
+
+  // Roll number or Faculty ID requires the resolve-login Edge Function (no anonymous directory exposure!)
+  const errMsg = (fnData as { error?: string } | null)?.error;
+  throw new Error(errMsg || GENERIC_LOGIN_ERROR);
+}
+
+export async function logAuditEvent(
+  action: string,
+  module: string,
+  description: string,
+  entityType = 'system',
+  entityId: string | null = null,
+  status: 'success' | 'failed' = 'success',
+  metadata: Record<string, unknown> = {}
+): Promise<void> {
+  try {
+    await supabase.rpc('log_audit_event', {
+      p_action: action,
+      p_module: module,
+      p_description: description,
+      p_entity_type: entityType,
+      p_entity_id: entityId,
+      p_status: status,
+      p_metadata: metadata,
+    });
+  } catch {
+    // Non-blocking audit call
+  }
+}
+
+export async function signOutUser(session?: AuthSession | null): Promise<void> {
+  if (session) {
+    const roleLabel = session.user.role.charAt(0).toUpperCase() + session.user.role.slice(1);
+    await logAuditEvent(
+      'auth.logout',
+      'Authentication',
+      `${session.user.full_name} logged out from ${roleLabel} Portal.`,
+      'auth',
+      session.auth_user_id,
+      'success'
+    );
+  }
+  await supabase.auth.signOut();
+}
+
+export async function requestPasswordReset(email: string): Promise<string> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Please enter your registered institutional @rajalakshmi.edu.in email address to reset your password.');
+  }
+  const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+    redirectTo: `${window.location.origin}/`,
+  });
+  if (error) throw new Error(error.message);
+  return `Password reset instructions have been sent to ${cleanEmail} if an account exists.`;
+}
+
+export async function updateUserPassword(
+  session: AuthSession,
+  newPassword: string
+): Promise<AuthSession> {
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  if (error) throw new Error(error.message);
+
+  // Flip must_change_password = false across profile & role table
+  await supabase
+    .from('profiles')
+    .update({ must_change_password: false })
+    .eq('auth_user_id', session.auth_user_id);
+
+  if (session.student) {
+    await supabase
+      .from('students')
+      .update({ must_change_password: false })
+      .eq('auth_user_id', session.auth_user_id);
+  }
+  if (session.reviewer) {
+    await supabase
+      .from('reviewers')
+      .update({ must_change_password: false })
+      .eq('auth_user_id', session.auth_user_id);
+  }
+
+  await logAuditEvent(
+    'auth.password_change',
+    'Authentication',
+    `${session.user.full_name} updated their account password.`,
+    'auth',
+    session.auth_user_id,
+    'success'
+  );
+
+  return {
+    ...session,
+    user: { ...session.user, must_change_password: false },
+    student: session.student ? { ...session.student, must_change_password: false } : null,
+    reviewer: session.reviewer ? { ...session.reviewer, must_change_password: false } : null,
+  };
+}
+
+// ============================================================================
+// DATABASE FETCH (Strictly RLS-Scoped Real Supabase Records — Zero Mock Data)
+// ============================================================================
+export async function fetchPortalDatabase(): Promise<PortalDatabase> {
+  assertConfigured();
+  const tables: Array<keyof PortalDatabase> = [
+    'profiles',
+    'reviewers',
+    'students',
+    'teams',
+    'team_members',
+    'projects',
+    'review_stages',
+    'evaluation_criteria',
+    'review_schedules',
+    'evaluations',
+    'evaluation_marks',
+    'evaluation_history',
+    'attendance',
+    'instructions',
+    'tasks',
+    'submissions',
+    'notifications',
+    'support_tickets',
+    'support_ticket_messages',
+    'audit_logs',
+    'portal_settings',
+  ];
+
+  const results = await Promise.all(tables.map((t) => supabase.from(t).select('*')));
+  const db = {} as Record<string, unknown>;
+  tables.forEach((t, idx) => {
+    if (results[idx].error) {
+      console.warn(`[Supabase] Query skipped or restricted for "${t}":`, results[idx].error?.message);
+    }
+    db[t] = results[idx].data ?? [];
+  });
+  return db as unknown as PortalDatabase;
+}
+
+// ============================================================================
+// ENRICHMENT SELECTORS
+// ============================================================================
+export function getEnrichedTeams(db: PortalDatabase): EnrichedTeam[] {
+  return db.teams.map((team) => {
+    const project = db.projects.find((p) => p.team_id === team.id) ?? null;
+    const members = db.team_members
+      .filter((m) => m.team_id === team.id && m.is_active)
+      .map((membership) => {
+        const student = db.students.find((s) => s.id === membership.student_id)!;
+        return { membership, student };
+      })
+      .filter((m) => Boolean(m.student))
+      .sort((a, b) => Number(b.membership.is_leader) - Number(a.membership.is_leader));
+
+    const reviewer = team.assigned_reviewer_id
+      ? db.reviewers.find((r) => r.id === team.assigned_reviewer_id) ?? null
+      : members[0]?.student.reviewer_id
+      ? db.reviewers.find((r) => r.id === members[0].student.reviewer_id) ?? null
+      : null;
+
+    const teamStatus: EnrichedTeam['teamStatus'] = team.is_finalized
+      ? 'Finalized'
+      : members.length >= 2
+      ? 'Ready to Finalize'
+      : members.length >= 1
+      ? 'Waiting for Member'
+      : 'Team Created';
+
+    const hasPublishedSchedule = reviewer
+      ? db.review_schedules.some((s) => s.reviewer_id === reviewer.id && s.status === 'published')
+      : false;
+
+    const projectStatus: EnrichedTeam['projectStatus'] = !project
+      ? 'Project Not Created'
+      : members.length >= team.max_capacity && reviewer && hasPublishedSchedule
+      ? 'Ready for Review'
+      : 'Project Created';
+
+    return { team, project, reviewer, members, teamStatus, projectStatus };
+  });
+}
+
+export function getEnrichedStudents(db: PortalDatabase): EnrichedStudent[] {
+  // Strictly preserve original Excel import order (source_order ASC, then roll_number ASC)
+  const ordered = [...db.students].sort((a, b) => {
+    const ao = a.source_order ?? Number.MAX_SAFE_INTEGER;
+    const bo = b.source_order ?? Number.MAX_SAFE_INTEGER;
+    if (ao !== bo) return ao - bo;
+    return a.roll_number.localeCompare(b.roll_number);
+  });
+  return ordered.map((student) => {
+    const reviewer = student.reviewer_id
+      ? db.reviewers.find((r) => r.id === student.reviewer_id) ?? null
+      : null;
+    const membership =
+      db.team_members.find((m) => m.student_id === student.id && m.is_active) ?? null;
+    const team = membership ? db.teams.find((t) => t.id === membership.team_id) ?? null : null;
+    const project = team ? db.projects.find((p) => p.team_id === team.id) ?? null : null;
+    return { student, reviewer, team, membership, project };
+  });
+}
+
+export function getEnrichedReviewers(db: PortalDatabase): EnrichedReviewer[] {
+  return db.reviewers
+    .filter((reviewer) => {
+      const prof = db.profiles.find((p) => p.auth_user_id === reviewer.auth_user_id);
+      return !prof || prof.role === 'reviewer';
+    })
+    .map((reviewer) => {
+      const assignedStudentsCount = db.students.filter((s) => s.reviewer_id === reviewer.id).length;
+      const assignedTeams = db.teams.filter((t) => t.assigned_reviewer_id === reviewer.id);
+      return { reviewer, assignedStudentsCount, assignedTeams };
+    });
+}
+
+export function isFormationLocked(db: PortalDatabase): boolean {
+  const setting = db.portal_settings.find((s) => s.key === 'team_formation');
+  return Boolean(setting?.value?.locked);
+}
+
+// ============================================================================
+// TEAM FORMATION & SEPARATE PROJECT CREATION (Supabase RPCs)
+// ============================================================================
+export async function createTeam(
+  _actor: AuthSession,
+  teamName: string
+): Promise<{ team_id: string; team_code: string; team_name: string }> {
+  const { data, error } = await supabase.rpc('create_team', { p_team_name: teamName.trim() });
+  if (error) throw new Error(error.message);
+  return data as { team_id: string; team_code: string; team_name: string };
+}
+
+export async function verifyTeamByCode(teamCode: string): Promise<TeamPreview> {
+  const { data, error } = await supabase.rpc('verify_team_by_code', {
+    p_team_code: teamCode.trim().toUpperCase(),
+  });
+  if (error) throw new Error(error.message);
+  return data as TeamPreview;
+}
+
+export async function joinTeamByCode(_actor: AuthSession, teamCode: string): Promise<void> {
+  const { error } = await supabase.rpc('join_team_by_code', {
+    p_team_code: teamCode.trim().toUpperCase(),
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function finalizeTeam(teamId: string): Promise<{ team_id: string; is_finalized: boolean; member_count: number }> {
+  const { data, error } = await supabase.rpc('finalize_team', {
+    p_team_id: teamId,
+  });
+  if (error) throw new Error(error.message);
+  return data as { team_id: string; is_finalized: boolean; member_count: number };
+}
+
+export async function createProject(
+  _actor: AuthSession,
+  teamId: string,
+  payload: { title: string; description: string; abstract: string; domain?: string }
+): Promise<{ project_id: string; project_code: string }> {
+  const { data, error } = await supabase.rpc('create_project_for_team', {
+    p_team_id: teamId,
+    p_title: payload.title.trim(),
+    p_description: payload.description.trim(),
+    p_abstract: payload.abstract.trim(),
+    p_domain: payload.domain?.trim() || 'General Innovation',
+  });
+  if (error) throw new Error(error.message);
+  return data as { project_id: string; project_code: string };
+}
+
+export async function updateProjectDetails(
+  _actor: AuthSession,
+  teamId: string,
+  payload: { title: string; description: string; abstract?: string; domain?: string }
+): Promise<void> {
+  const updates: Record<string, string> = {
+    title: payload.title.trim(),
+    description: payload.description.trim(),
+  };
+  if (payload.abstract !== undefined) updates.abstract = payload.abstract.trim();
+  if (payload.domain !== undefined && payload.domain.trim()) updates.domain = payload.domain.trim();
+
+  const { error } = await supabase.from('projects').update(updates).eq('team_id', teamId);
+  if (error) throw new Error(error.message);
+
+  await logAuditEvent(
+    'project.update',
+    'Project Management',
+    `Updated project details for "${payload.title.trim()}".`,
+    'project',
+    teamId,
+    'success',
+    { title: payload.title.trim() }
+  );
+}
+
+// ============================================================================
+// REQUIRED FILES CONFIG PER REVIEW STAGE (Matches Marks Entry Reference Image)
+// ============================================================================
+export async function updateStageRequiredFiles(
+  stageId: string,
+  requiredFiles: string[]
+): Promise<void> {
+  const { error } = await supabase.rpc('update_stage_required_files', {
+    p_stage_id: stageId,
+    p_required_files: requiredFiles,
+  });
+  if (error) throw new Error(error.message);
+}
+
+// ============================================================================
+// EVALUATIONS, CRITERIA MARKS & ATOMIC BULK PUBLISH
+// ============================================================================
+export async function saveEvaluationMarks(
+  _actor: AuthSession,
+  db: PortalDatabase,
+  payload: {
+    teamId: string;
+    stageId: string;
+    entries: Array<{ student_id: string; criteria_scores: Record<string, string | number>; feedback: string }>;
+    publish: boolean;
+    changeReason?: string;
+  }
+): Promise<void> {
+  const stage = db.review_stages.find((s) => s.id === payload.stageId);
+  if (!stage) throw new Error('Invalid review stage.');
+
+  const rpcPayload = payload.entries.map((e) => {
+    const res = validateCriteriaScores(stage, e.criteria_scores, db.evaluation_criteria);
+    if (!res.valid) throw new Error(res.error ?? 'Invalid marks.');
+    if (payload.publish && !res.complete) {
+      throw new Error('All criteria marks must be filled before publishing.');
+    }
+    return {
+      student_id: e.student_id,
+      criteria_scores: res.numericScores,
+      marks_obtained: res.total,
+      feedback: e.feedback.trim(),
+    };
+  });
+
+  const { error } = await supabase.rpc('save_evaluation_marks', {
+    p_team_id: payload.teamId,
+    p_stage_id: payload.stageId,
+    p_marks_payload: rpcPayload,
+    p_publish: payload.publish,
+    p_change_reason: payload.changeReason?.trim() || (payload.publish ? 'Published marks' : 'Draft saved'),
+  });
+  if (error) throw new Error(error.message);
+}
+
+export function getBulkPublishSummary(
+  db: PortalDatabase,
+  reviewerId: string | null,
+  stageId: string
+): BulkPublishSummary {
+  const stage = db.review_stages.find((s) => s.id === stageId);
+  const teams = getEnrichedTeams(db).filter((t) =>
+    reviewerId ? t.team.assigned_reviewer_id === reviewerId || t.members.some((m) => m.student.reviewer_id === reviewerId) : true
+  );
+  const eligibleTeamIds: string[] = [];
+  let eligibleStudentsCount = 0;
+  let alreadyPublishedCount = 0;
+  const incompleteTeams: BulkPublishSummary['incomplete_teams'] = [];
+
+  for (const t of teams) {
+    const ev = db.evaluations.find((e) => e.team_id === t.team.id && e.stage_id === stageId);
+    if (ev && ev.status === 'published') {
+      alreadyPublishedCount++;
+      continue;
+    }
+    if (!ev || t.members.length === 0) {
+      incompleteTeams.push({
+        team_code: t.team.team_code,
+        team_name: t.team.team_name,
+        reason: t.members.length === 0 ? 'No active members' : 'No draft marks entered yet',
+      });
+      continue;
+    }
+    const marks = db.evaluation_marks.filter((m) => m.evaluation_id === ev.id);
+    const complete = t.members.every((mem) => {
+      const m = marks.find((em) => em.student_id === mem.student.id);
+      if (!m || !stage) return false;
+      const v = validateCriteriaScores(stage, m.criteria_scores);
+      return v.valid && v.complete;
+    });
+    if (!complete) {
+      incompleteTeams.push({
+        team_code: t.team.team_code,
+        team_name: t.team.team_name,
+        reason: 'Incomplete criterion marks',
+      });
+    } else {
+      eligibleTeamIds.push(t.team.id);
+      eligibleStudentsCount += t.members.length;
+    }
+  }
+
+  return {
+    stage_id: stageId,
+    stage_name: stage?.name ?? 'Review',
+    eligible_team_ids: eligibleTeamIds,
+    eligible_teams_count: eligibleTeamIds.length,
+    eligible_students_count: eligibleStudentsCount,
+    incomplete_teams: incompleteTeams,
+    already_published_count: alreadyPublishedCount,
+  };
+}
+
+export async function bulkPublishStageMarks(
+  stageId: string
+): Promise<{ published_teams: number; published_students: number }> {
+  const { data, error } = await supabase.rpc('bulk_publish_stage_marks', { p_stage_id: stageId });
+  if (error) throw new Error(error.message);
+  return data as { published_teams: number; published_students: number };
+}
+
+// ============================================================================
+// COMMON REVIEW SCHEDULES (Draft / Publish)
+// ============================================================================
+export async function saveCommonReviewSchedule(
+  actor: AuthSession,
+  db: PortalDatabase,
+  payload: {
+    reviewerId: string;
+    stageId: string;
+    scheduledDate: string;
+    startTime: string;
+    endTime: string;
+    venue: string;
+    instructions: string;
+    publish: boolean;
+  }
+): Promise<{ notifiedTeams: number; notifiedStudents: number; status: SchedulePublicationStatus }> {
+  const assignedStudents = db.students.filter((s) => s.reviewer_id === payload.reviewerId && s.auth_user_id);
+  const assignedTeams = getEnrichedTeams(db).filter(
+    (t) => t.team.assigned_reviewer_id === payload.reviewerId || t.members.some((m) => m.student.reviewer_id === payload.reviewerId)
+  );
+
+  const nextStatus: SchedulePublicationStatus = payload.publish ? 'published' : 'draft';
+  const { error } = await supabase.from('review_schedules').upsert(
+    {
+      reviewer_id: payload.reviewerId,
+      stage_id: payload.stageId,
+      scheduled_date: payload.scheduledDate,
+      start_time: payload.startTime,
+      end_time: payload.endTime,
+      venue: payload.venue.trim(),
+      instructions: payload.instructions.trim(),
+      status: nextStatus,
+      published_at: payload.publish ? new Date().toISOString() : null,
+      created_by: actor.auth_user_id,
+    },
+    { onConflict: 'reviewer_id,stage_id' }
+  );
+  if (error) throw new Error(error.message);
+
+  if (payload.publish) {
+    const stage = db.review_stages.find((s) => s.id === payload.stageId);
+    const notifRows = assignedStudents.map((s) => ({
+      user_id: s.auth_user_id!,
+      title: `${stage?.name ?? 'Review'} Scheduled`,
+      message: `${payload.scheduledDate} • ${payload.startTime} – ${payload.endTime} at ${payload.venue.trim()}.`,
+      type: 'review_scheduled',
+      target_view: 'reviews',
+      target_record_id: payload.stageId,
+    }));
+    if (notifRows.length > 0) await supabase.from('notifications').insert(notifRows);
+  }
+
+  return {
+    notifiedTeams: payload.publish ? assignedTeams.length : 0,
+    notifiedStudents: payload.publish ? assignedStudents.length : 0,
+    status: nextStatus,
+  };
+}
+
+// ============================================================================
+// ATTENDANCE, PDF SUBMISSIONS, INSTRUCTIONS, TASKS, NOTIFICATIONS, TICKETS
+// ============================================================================
+export async function saveAttendance(
+  actor: AuthSession,
+  payload: {
+    teamId: string;
+    stageId: string;
+    reviewDate: string;
+    records: Array<{ student_id: string; status: AttendanceStatus; remarks?: string }>;
+  }
+): Promise<void> {
+  const rows = payload.records.map((r) => ({
+    team_id: payload.teamId,
+    stage_id: payload.stageId,
+    student_id: r.student_id,
+    status: r.status,
+    review_date: payload.reviewDate,
+    marked_by: actor.auth_user_id,
+    remarks: r.remarks ?? '',
+  }));
+  const { error } = await supabase.from('attendance').upsert(rows, { onConflict: 'stage_id,student_id' });
+  if (error) throw new Error(error.message);
+}
+
+export async function uploadReviewPdf(
+  actor: AuthSession,
+  teamId: string,
+  stageId: string,
+  stageNumber: number,
+  file: File,
+  documentLabel = 'Review PDF'
+): Promise<void> {
+  if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+    throw new Error('Only PDF files are permitted.');
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('PDF file size must not exceed 15 MB.');
+  }
+  const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const filePath = `${teamId}/${stageNumber}/${Date.now()}_${cleanName}`;
+
+  const { error: uploadErr } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .upload(filePath, file, { contentType: 'application/pdf', upsert: false });
+  if (uploadErr) throw new Error(uploadErr.message);
+
+  const { error: rowErr } = await supabase.from('submissions').insert({
+    team_id: teamId,
+    stage_id: stageId,
+    document_label: documentLabel,
+    uploaded_by: actor.auth_user_id,
+    file_name: file.name,
+    file_path: filePath,
+    file_size_bytes: file.size,
+    mime_type: 'application/pdf',
+    status: 'pending_verification',
+  });
+  if (rowErr) throw new Error(rowErr.message);
+}
+
+export async function deleteSubmission(
+  submissionId: string,
+  filePath: string
+): Promise<void> {
+  if (filePath) {
+    await supabase.storage.from(STORAGE_BUCKET).remove([filePath]);
+  }
+  const { error } = await supabase.from('submissions').delete().eq('id', submissionId);
+  if (error) throw new Error(error.message);
+}
+
+export async function replaceReviewPdf(
+  actor: AuthSession,
+  existingSubmission: { id: string; file_path: string },
+  teamId: string,
+  stageId: string,
+  stageNumber: number,
+  file: File,
+  documentLabel = 'Review PDF'
+): Promise<void> {
+  if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+    throw new Error('Only PDF files are permitted.');
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('PDF file size must not exceed 15 MB.');
+  }
+  const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const filePath = `${teamId}/${stageNumber}/${Date.now()}_${cleanName}`;
+
+  const { error: uploadErr } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .upload(filePath, file, { contentType: 'application/pdf', upsert: false });
+  if (uploadErr) throw new Error(uploadErr.message);
+
+  const { error: updateErr } = await supabase
+    .from('submissions')
+    .update({
+      uploaded_by: actor.auth_user_id,
+      file_name: file.name,
+      file_path: filePath,
+      file_size_bytes: file.size,
+      mime_type: 'application/pdf',
+      status: 'pending_verification',
+      reviewer_comments: '',
+      verified_by: null,
+      verified_at: null,
+      uploaded_at: new Date().toISOString(),
+    })
+    .eq('id', existingSubmission.id);
+  if (updateErr) {
+    await supabase.storage.from(STORAGE_BUCKET).remove([filePath]);
+    throw new Error(updateErr.message);
+  }
+
+  if (existingSubmission.file_path && existingSubmission.file_path !== filePath) {
+    await supabase.storage.from(STORAGE_BUCKET).remove([existingSubmission.file_path]);
+  }
+}
+
+export async function getSubmissionPreviewUrl(filePath: string): Promise<string> {
+  const { data, error } = await supabase.storage.from(STORAGE_BUCKET).createSignedUrl(filePath, 300);
+  if (error || !data?.signedUrl) throw new Error(error?.message ?? 'Unable to generate signed URL.');
+  return data.signedUrl;
+}
+
+export async function reviewSubmission(
+  actor: AuthSession,
+  submissionId: string,
+  status: SubmissionStatus,
+  comments: string
+): Promise<void> {
+  const { error } = await supabase
+    .from('submissions')
+    .update({
+      status,
+      reviewer_comments: comments.trim(),
+      verified_by: actor.auth_user_id,
+      verified_at: status === 'verified' ? new Date().toISOString() : null,
+    })
+    .eq('id', submissionId);
+  if (error) throw new Error(error.message);
+}
+
+export async function createInstruction(
+  actor: AuthSession,
+  payload: { teamId: string | null; title: string; content: string; priority: PriorityLevel; dueDate: string | null }
+): Promise<void> {
+  const { error } = await supabase.from('instructions').insert({
+    team_id: payload.teamId,
+    reviewer_id: actor.reviewer?.id ?? null,
+    created_by: actor.auth_user_id,
+    title: payload.title.trim(),
+    content: payload.content.trim(),
+    priority: payload.priority,
+    due_date: payload.dueDate || null,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function acknowledgeInstruction(id: string): Promise<void> {
+  const { error } = await supabase.from('instructions').update({ is_acknowledged: true }).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export async function createTask(
+  actor: AuthSession,
+  payload: { teamId: string; title: string; description: string; dueDate: string | null; priority: PriorityLevel }
+): Promise<void> {
+  const { error } = await supabase.from('tasks').insert({
+    team_id: payload.teamId,
+    assigned_by: actor.auth_user_id,
+    title: payload.title.trim(),
+    description: payload.description.trim(),
+    due_date: payload.dueDate || null,
+    priority: payload.priority,
+    status: 'pending',
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function updateTaskStatus(taskId: string, status: TaskStatus): Promise<void> {
+  const { error } = await supabase
+    .from('tasks')
+    .update({ status, completed_at: status === 'completed' ? new Date().toISOString() : null })
+    .eq('id', taskId);
+  if (error) throw new Error(error.message);
+}
+
+export async function markNotificationRead(id: string): Promise<void> {
+  await supabase.from('notifications').update({ is_read: true }).eq('id', id);
+}
+
+export async function markAllNotificationsRead(authUserId: string): Promise<void> {
+  await supabase.from('notifications').update({ is_read: true }).eq('user_id', authUserId);
+}
+
+export async function updateOwnProfile(
+  actor: AuthSession,
+  payload: { full_name?: string; phone: string }
+): Promise<AuthSession> {
+  const updates: Record<string, string> = { phone: payload.phone.trim() };
+  if (payload.full_name?.trim() && actor.user.role === 'admin') {
+    updates.full_name = payload.full_name.trim();
+  }
+  const { data, error } = await supabase
+    .from('profiles')
+    .update(updates)
+    .eq('auth_user_id', actor.auth_user_id)
+    .select('*')
+    .single();
+  if (error) throw new Error(error.message);
+  return { ...actor, user: data as Profile };
+}
+
+export async function createSupportTicket(
+  actor: AuthSession,
+  payload: { category: string; custom_issue?: string; subject: string; description: string; priority: PriorityLevel }
+): Promise<string> {
+  if (payload.category === 'Other' && !payload.custom_issue?.trim()) {
+    throw new Error('Please specify your issue when selecting "Other".');
+  }
+  const ticketNumber = `TKT-${Math.floor(2100 + Math.random() * 7800)}`;
+  const { error } = await supabase.from('support_tickets').insert({
+    ticket_number: ticketNumber,
+    created_by: actor.auth_user_id,
+    role: actor.user.role,
+    category: payload.category,
+    custom_issue: payload.category === 'Other' ? payload.custom_issue!.trim() : null,
+    subject: payload.subject.trim(),
+    description: payload.description.trim(),
+    priority: payload.priority,
+    status: 'open',
+  });
+  if (error) throw new Error(error.message);
+  return ticketNumber;
+}
+
+export async function replySupportTicket(
+  actor: AuthSession,
+  ticketId: string,
+  message: string
+): Promise<void> {
+  const { error } = await supabase.from('support_ticket_messages').insert({
+    ticket_id: ticketId,
+    sender_id: actor.auth_user_id,
+    message: message.trim(),
+    is_internal: false,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function updateTicketStatus(
+  _actor: AuthSession,
+  ticketId: string,
+  status: TicketStatus
+): Promise<void> {
+  const { error } = await supabase.from('support_tickets').update({ status }).eq('id', ticketId);
+  if (error) throw new Error(error.message);
+}
+
+// ============================================================================
+// ADMIN MANAGEMENT (via Edge Function for Auth Users + RLS for Tables)
+// ============================================================================
+export async function adminCreateStudent(payload: {
+  student_name: string;
+  email: string;
+  roll_number: string;
+  bucket: string;
+  reviewer_id: string | null;
+  section?: string;
+  batch?: string;
+}): Promise<void> {
+  const { data, error } = await supabase.functions.invoke('admin-manage-users', {
+    body: { action: 'create_student', ...payload, department: 'Information Technology', semester: 6, temp_password: 'Rec@2026' },
+  });
+  if (error || data?.error) throw new Error(error?.message ?? data?.error ?? 'Failed to provision student.');
+}
+
+export async function adminCreateReviewer(payload: {
+  faculty_id: string;
+  faculty_name: string;
+  email: string;
+  designation: string;
+  cabin_or_room?: string;
+}): Promise<void> {
+  const { data, error } = await supabase.functions.invoke('admin-manage-users', {
+    body: { action: 'create_reviewer', ...payload, department: 'Information Technology', temp_password: 'Rec@2026' },
+  });
+  if (error || data?.error) throw new Error(error?.message ?? data?.error ?? 'Failed to create reviewer.');
+}
+
+export async function adminCreateCoordinator(payload: {
+  full_name: string;
+  email: string;
+  phone?: string;
+  department?: string;
+}): Promise<void> {
+  const { data, error } = await supabase.functions.invoke('admin-manage-users', {
+    body: { action: 'create_coordinator', ...payload, department: payload.department || 'Information Technology', temp_password: 'Rec@2026' },
+  });
+  if (error || data?.error) throw new Error(error?.message ?? data?.error ?? 'Failed to create coordinator.');
+}
+
+export async function adminToggleUserActive(
+  authUserId: string | null,
+  role: 'student' | 'reviewer',
+  recordId: string,
+  active: boolean
+): Promise<void> {
+  const nextStatus = active ? 'active' : 'inactive';
+  if (role === 'student') {
+    await supabase.from('students').update({ account_status: nextStatus }).eq('id', recordId);
+  } else {
+    await supabase.from('reviewers').update({ account_status: nextStatus }).eq('id', recordId);
+  }
+  if (authUserId) {
+    await supabase.from('profiles').update({ account_status: nextStatus }).eq('auth_user_id', authUserId);
+  }
+}
+
+export async function adminResetUserPassword(authUserId: string): Promise<void> {
+  const { data, error } = await supabase.functions.invoke('admin-manage-users', {
+    body: { action: 'reset_password', auth_user_id: authUserId, new_password: 'Rec@2026' },
+  });
+  if (error || data?.error) throw new Error(error?.message ?? data?.error ?? 'Password reset failed.');
+}
+
+export async function adminUpdateTeamCapacity(teamId: string, newCapacity: number): Promise<void> {
+  const { error } = await supabase.rpc('admin_update_team_capacity', {
+    p_team_id: teamId,
+    p_new_capacity: newCapacity,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function adminToggleTeamLock(teamId: string, locked: boolean): Promise<void> {
+  const { error } = await supabase.from('teams').update({ is_locked: locked }).eq('id', teamId);
+  if (error) throw new Error(error.message);
+}
+
+export async function adminToggleGlobalFormationLock(actor: AuthSession, locked: boolean): Promise<void> {
+  const { data: existing } = await supabase.from('portal_settings').select('value').eq('key', 'team_formation').maybeSingle();
+  const nextVal = { ...(existing?.value ?? { default_capacity: 2, max_override_capacity: 6 }), locked };
+  const { error } = await supabase
+    .from('portal_settings')
+    .upsert({ key: 'team_formation', value: nextVal, updated_by: actor.auth_user_id }, { onConflict: 'key' });
+  if (error) throw new Error(error.message);
+  await logAuditEvent(
+    'settings.formation_lock',
+    'Admin Configuration',
+    locked ? 'Locked team formation globally.' : 'Unlocked team formation globally.',
+    'portal_settings',
+    'team_formation',
+    'success',
+    { locked }
+  );
+}
+
+export async function adminAssignReviewerToTeam(teamId: string, reviewerId: string | null): Promise<void> {
+  const { error } = await supabase.from('teams').update({ assigned_reviewer_id: reviewerId }).eq('id', teamId);
+  if (error) throw new Error(error.message);
+}
+
+export async function adminChangeTeamLeader(teamId: string, studentId: string): Promise<void> {
+  const { error } = await supabase.rpc('admin_change_team_leader', {
+    p_team_id: teamId,
+    p_student_id: studentId,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function adminAddStudentToTeam(teamId: string, studentId: string): Promise<void> {
+  const { error } = await supabase.rpc('admin_transfer_student', {
+    p_student_id: studentId,
+    p_target_team_id: teamId,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function adminRemoveStudentFromTeam(teamId: string, studentId: string): Promise<void> {
+  const { error } = await supabase
+    .from('team_members')
+    .update({ is_active: false, is_leader: false, left_at: new Date().toISOString() })
+    .eq('team_id', teamId)
+    .eq('student_id', studentId)
+    .eq('is_active', true);
+  if (error) throw new Error(error.message);
+}
+
+export async function adminUpdateStageConfig(
+  stageId: string,
+  payload: { name: string; subtitle: string; max_marks: number; default_deadline: string | null },
+  criteriaSplits?: Array<{ criterion_key: string; max_marks: number }>
+): Promise<void> {
+  const { error } = await supabase.from('review_stages').update(payload).eq('id', stageId);
+  if (error) throw new Error(error.message);
+
+  if (criteriaSplits && criteriaSplits.length > 0) {
+    const sum = criteriaSplits.reduce((acc, c) => acc + Number(c.max_marks || 0), 0);
+    if (sum > payload.max_marks) {
+      throw new Error(`Sum of split-up marks (${sum}) cannot exceed stage max marks (${payload.max_marks}).`);
+    }
+    for (const c of criteriaSplits) {
+      const { error: critErr } = await supabase
+        .from('evaluation_criteria')
+        .update({ max_marks: c.max_marks })
+        .eq('stage_id', stageId)
+        .eq('criterion_key', c.criterion_key);
+      if (critErr) throw new Error(critErr.message);
+    }
+  }
+}
+
+export async function adminUpdateProfileRole(
+  authUserId: string,
+  role: 'admin' | 'coordinator' | 'reviewer'
+): Promise<void> {
+  const { error } = await supabase.from('profiles').update({ role }).eq('auth_user_id', authUserId);
+  if (error) throw new Error(error.message);
+}
+export { getStageMaxMarks };

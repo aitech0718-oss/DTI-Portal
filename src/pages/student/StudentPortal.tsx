@@ -1,0 +1,1356 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  Bell,
+  BellRing,
+  CalendarDays,
+  CheckCircle2,
+  CheckSquare,
+  ClipboardCheck,
+  CloudUpload,
+  Copy,
+  Edit3,
+  Eye,
+  FileText,
+  FolderOpen,
+  FolderPlus,
+  HelpCircle,
+  LayoutGrid,
+  Lock,
+  Mail,
+  Megaphone,
+  PlusCircle,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  User,
+  UserCheck,
+  UserPlus,
+  Verified,
+  X,
+} from 'lucide-react';
+import { PortalShell, type NavItem } from '../../components/layout/PortalShell';
+import { CriteriaScoreBreakdown } from '../../components/shared/EvaluationCriteriaForm';
+import { NotificationsPage, ProfilePage, SupportTicketsPage } from '../../components/shared/SharedPages';
+import {
+  Badge,
+  BTN_OUTLINE,
+  BTN_PRIMARY,
+  BTN_SECONDARY,
+  Card,
+  ConfirmDialog,
+  EmptyState,
+  INPUT_CLS,
+  Modal,
+  SectionHeader,
+  usePersistedView,
+  useViewMode,
+  ViewToggle,
+} from '../../components/ui/Primitives';
+import { usePortal } from '../../context/PortalContext';
+import { formatDate, getInitials } from '../../lib/exportUtils';
+import { getStageMaxMarks } from '../../lib/reviewCriteria';
+import {
+  acknowledgeInstruction,
+  createProject,
+  createTeam,
+  deleteSubmission,
+  finalizeTeam,
+  getEnrichedTeams,
+  isFormationLocked,
+  joinTeamByCode,
+  replaceReviewPdf,
+  updateProjectDetails,
+  updateTaskStatus,
+  uploadReviewPdf,
+  verifyTeamByCode,
+} from '../../services/portalService';
+import type { NotificationItem, Submission, TeamPreview } from '../../types/portal';
+
+const STUDENT_NAV: NavItem[] = [
+  { id: 'dashboard', label: 'Dashboard', shortLabel: 'Dashboard', icon: LayoutGrid, keywords: ['home', 'overview'] },
+  { id: 'team-formation', label: 'Team Formation', shortLabel: 'Team', icon: UserPlus, keywords: ['create', 'join', 'code', 'team', 'members'] },
+  { id: 'my-project', label: 'My Project', icon: FolderOpen, keywords: ['title', 'abstract', 'project id'] },
+  { id: 'reviews', label: 'Reviews & Marks', shortLabel: 'Reviews', icon: ClipboardCheck, keywords: ['pdf', 'upload', 'stage', 'schedule'] },
+  { id: 'attendance', label: 'Attendance', shortLabel: 'Attendance', icon: CalendarDays, keywords: ['present', 'absent'] },
+  { id: 'instructions', label: 'Instructions', icon: Megaphone, keywords: ['directive'] },
+  { id: 'tasks', label: 'Tasks', icon: CheckSquare, keywords: ['deadline', 'todo'] },
+  { id: 'notifications', label: 'Notifications', icon: Bell, keywords: ['alert'] },
+  { id: 'profile', label: 'Profile & Account', icon: User, keywords: ['password'] },
+  { id: 'support', label: 'Help & Support', icon: HelpCircle, keywords: ['ticket', 'other'] },
+];
+
+export function StudentPortal() {
+  const { session, db, refresh, notify, openPdfPreview } = usePortal();
+  const [activeView, setActiveView] = usePersistedView('student', 'dashboard');
+  const [dismissBanner, setDismissBanner] = useState(false);
+
+  const [reviewsViewMode, setReviewsViewMode] = useViewMode('student_reviews', 'card');
+  const [instructionsViewMode, setInstructionsViewMode] = useViewMode('student_instructions', 'card');
+  const [tasksViewMode, setTasksViewMode] = useViewMode('student_tasks', 'card');
+
+  const [teamNameInput, setTeamNameInput] = useState('');
+  const [createdTeamInfo, setCreatedTeamInfo] = useState<{ team_code: string; team_name: string } | null>(null);
+  const [creatingTeam, setCreatingTeam] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [verifiedPreview, setVerifiedPreview] = useState<TeamPreview | null>(null);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [joiningTeam, setJoiningTeam] = useState(false);
+
+  const [projTitle, setProjTitle] = useState('');
+  const [projDesc, setProjDesc] = useState('');
+  const [projAbstract, setProjAbstract] = useState('');
+  const [projDomain, setProjDomain] = useState('General Innovation');
+  const [creatingProject, setCreatingProject] = useState(false);
+
+  const [editProjectOpen, setEditProjectOpen] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editAbstract, setEditAbstract] = useState('');
+  const [editDomain, setEditDomain] = useState('');
+
+  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
+  const [pendingReplace, setPendingReplace] = useState<{
+    existing: Submission;
+    stageId: string;
+    stageNumber: number;
+    docLabel: string;
+    file: File;
+  } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Submission | null>(null);
+  const [managingSubmission, setManagingSubmission] = useState(false);
+  const [focusedTicketId, setFocusedTicketId] = useState<string | null>(null);
+  const [confirmFinalizeOpen, setConfirmFinalizeOpen] = useState(false);
+  const [finalizingTeam, setFinalizingTeam] = useState(false);
+
+  const myStudent = session?.student ?? null;
+
+  const assignedReviewer = useMemo(() => {
+    if (!db || !myStudent?.reviewer_id) return null;
+    return db.reviewers.find((r) => r.id === myStudent.reviewer_id) ?? null;
+  }, [db, myStudent]);
+
+  const myTeamData = useMemo(() => {
+    if (!db || !myStudent) return null;
+    return getEnrichedTeams(db).find((t) => t.members.some((m) => m.student.id === myStudent.id)) ?? null;
+  }, [db, myStudent]);
+
+  const myMembership = useMemo(() => {
+    if (!myTeamData || !myStudent) return null;
+    return myTeamData.members.find((m) => m.student.id === myStudent.id)?.membership ?? null;
+  }, [myTeamData, myStudent]);
+
+  const stages = useMemo(() => {
+    if (!db) return [];
+    return [...db.review_stages].sort((a, b) => a.stage_number - b.stage_number);
+  }, [db]);
+
+  const stageRows = useMemo(() => {
+    if (!db || !myStudent) return [];
+    const reviewerId = myStudent.reviewer_id ?? myTeamData?.team.assigned_reviewer_id ?? null;
+    return stages.map((stage) => {
+      const schedule = reviewerId
+        ? db.review_schedules.find(
+            (s) => s.reviewer_id === reviewerId && s.stage_id === stage.id && s.status === 'published'
+          ) ?? null
+        : null;
+      const evaluation = myTeamData
+        ? db.evaluations.find(
+            (e) => e.team_id === myTeamData.team.id && e.stage_id === stage.id && e.status === 'published'
+          ) ?? null
+        : null;
+      const myMark = evaluation
+        ? db.evaluation_marks.find(
+            (m) => m.evaluation_id === evaluation.id && m.student_id === myStudent.id && m.is_published
+          ) ?? null
+        : null;
+      const submissions = myTeamData
+        ? [...db.submissions]
+            .filter((s) => s.team_id === myTeamData.team.id && s.stage_id === stage.id)
+            .sort((a, b) => new Date(b.uploaded_at).getTime() - new Date(a.uploaded_at).getTime())
+        : [];
+      const attendance = db.attendance.find((a) => a.stage_id === stage.id && a.student_id === myStudent.id) ?? null;
+      return { stage, schedule, evaluation, myMark, submissions, submission: submissions[0] ?? null, attendance };
+    });
+  }, [db, myStudent, myTeamData, stages]);
+
+  const myInstructions = useMemo(() => {
+    if (!db) return [];
+    return db.instructions
+      .filter((i) => i.team_id === null || (myTeamData && i.team_id === myTeamData.team.id))
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }, [db, myTeamData]);
+
+  const myTasks = useMemo(() => {
+    if (!db || !myTeamData) return [];
+    return db.tasks
+      .filter((t) => t.team_id === myTeamData.team.id)
+      .sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'));
+  }, [db, myTeamData]);
+
+  const recentNotifications = useMemo(() => {
+    if (!db || !session) return [];
+    return db.notifications
+      .filter((n) => n.user_id === session.auth_user_id)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+      .slice(0, 3);
+  }, [db, session]);
+
+  if (!db || !session) return null;
+
+  const formationLocked = isFormationLocked(db);
+  const publishedStageRows = stageRows.filter((r) => Boolean(r.schedule) || Boolean(r.myMark));
+  const completedReviews = stageRows.filter((r) => Boolean(r.myMark)).length;
+  const pendingTasksCount = myTasks.filter((t) => t.status !== 'completed').length;
+  const nextScheduled = stageRows.find((r) => !r.myMark && r.schedule);
+  const pendingPdfUpload = publishedStageRows.find(
+    (r) => !r.submission || r.submission.status === 'resubmission_requested'
+  );
+
+  const totalObtained = stageRows.reduce((sum, r) => sum + (r.myMark ? Number(r.myMark.marks_obtained) : 0), 0);
+  const totalEvaluatedMax = stageRows.reduce((sum, r) => sum + (r.myMark ? Number(r.myMark.max_marks) : 0), 0);
+  const attendanceCompleted = stageRows.filter((r) => Boolean(r.attendance));
+  const presentCount = attendanceCompleted.filter((r) => r.attendance?.status === 'present').length;
+  const attendancePct =
+    attendanceCompleted.length > 0 ? Math.round((presentCount / attendanceCompleted.length) * 100) : 0;
+
+  const handleNotificationNavigate = (n: NotificationItem) => {
+    if (!n.target_view) return;
+    if (n.target_view === 'support' && n.target_record_id) setFocusedTicketId(n.target_record_id);
+    setActiveView(n.target_view);
+  };
+
+  const handleCreateTeam = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreatingTeam(true);
+    try {
+      const res = await createTeam(session, teamNameInput);
+      setCreatedTeamInfo({ team_code: res.team_code, team_name: res.team_name });
+      setTeamNameInput('');
+      await refresh();
+      notify(`Team "${res.team_name}" created! Team ID: ${res.team_code}`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Unable to create team.', 'error');
+    } finally {
+      setCreatingTeam(false);
+    }
+  };
+
+  const handleCopyCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+    } catch {
+      // ignore
+    }
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 1800);
+  };
+
+  const handleVerifyCode = async () => {
+    setVerifyError(null);
+    setVerifiedPreview(null);
+    try {
+      const preview = await verifyTeamByCode(joinCodeInput);
+      setVerifiedPreview(preview);
+    } catch (err) {
+      setVerifyError(err instanceof Error ? err.message : 'Team not found.');
+    }
+  };
+
+  const handleJoinTeam = async () => {
+    if (!verifiedPreview) return;
+    setJoiningTeam(true);
+    try {
+      await joinTeamByCode(session, verifiedPreview.team_code);
+      setVerifiedPreview(null);
+      setJoinCodeInput('');
+      await refresh();
+      notify(`Joined team "${verifiedPreview.team_name}"!`, 'success');
+      setActiveView('team-formation');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Unable to join team.', 'error');
+    } finally {
+      setJoiningTeam(false);
+    }
+  };
+
+  const handleCreateProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!myTeamData) return;
+    setCreatingProject(true);
+    try {
+      const res = await createProject(session, myTeamData.team.id, {
+        title: projTitle,
+        description: projDesc,
+        abstract: projAbstract,
+        domain: projDomain,
+      });
+      setProjTitle('');
+      setProjDesc('');
+      setProjAbstract('');
+      await refresh();
+      notify(`Project created! Final Project ID: ${res.project_code}`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to create project.', 'error');
+    } finally {
+      setCreatingProject(false);
+    }
+  };
+
+  const handleOpenEditProject = () => {
+    if (!myTeamData?.project) return;
+    setEditTitle(myTeamData.project.title);
+    setEditDesc(myTeamData.project.description);
+    setEditAbstract(myTeamData.project.abstract ?? '');
+    setEditDomain(myTeamData.project.domain);
+    setEditProjectOpen(true);
+  };
+
+  const handleSaveProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!myTeamData) return;
+    try {
+      await updateProjectDetails(session, myTeamData.team.id, {
+        title: editTitle,
+        description: editDesc,
+        abstract: editAbstract,
+        domain: editDomain,
+      });
+      setEditProjectOpen(false);
+      await refresh();
+      notify('Project details updated!', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Update failed.', 'error');
+    }
+  };
+
+  const handlePdfUpload = async (
+    stageId: string,
+    stageNumber: number,
+    label: string,
+    file: File | undefined
+  ) => {
+    if (!file || !myTeamData) return;
+    const key = `${stageId}:${label}`;
+    setUploadingKey(key);
+    try {
+      await uploadReviewPdf(session, myTeamData.team.id, stageId, stageNumber, file, label);
+      await refresh();
+      notify(`Uploaded ${file.name} (${label}) for verification.`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'PDF upload failed.', 'error');
+    } finally {
+      setUploadingKey(null);
+    }
+  };
+
+  const handleConfirmReplace = async () => {
+    if (!pendingReplace || !myTeamData) return;
+    setManagingSubmission(true);
+    try {
+      await replaceReviewPdf(
+        session,
+        { id: pendingReplace.existing.id, file_path: pendingReplace.existing.file_path },
+        myTeamData.team.id,
+        pendingReplace.stageId,
+        pendingReplace.stageNumber,
+        pendingReplace.file,
+        pendingReplace.docLabel
+      );
+      setPendingReplace(null);
+      await refresh();
+      notify(`Replaced document with ${pendingReplace.file.name} for verification.`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to replace PDF.', 'error');
+    } finally {
+      setManagingSubmission(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDelete) return;
+    setManagingSubmission(true);
+    try {
+      await deleteSubmission(pendingDelete.id, pendingDelete.file_path);
+      setPendingDelete(null);
+      await refresh();
+      notify(`Deleted ${pendingDelete.file_name}.`, 'info');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to delete PDF.', 'error');
+    } finally {
+      setManagingSubmission(false);
+    }
+  };
+
+  const handleFinalizeTeam = async () => {
+    if (!myTeamData) return;
+    setFinalizingTeam(true);
+    try {
+      await finalizeTeam(myTeamData.team.id);
+      setConfirmFinalizeOpen(false);
+      await refresh();
+      notify(`Team "${myTeamData.team.team_name}" finalized! Membership is now locked and Project Creation is enabled.`, 'success');
+      setActiveView('my-project');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Unable to finalize team.', 'error');
+    } finally {
+      setFinalizingTeam(false);
+    }
+  };
+
+  const teamStatusTone = (s: string) =>
+    s === 'Finalized' ? 'success' : s === 'Ready to Finalize' ? 'primary' : s === 'Waiting for Member' ? 'warning' : 'neutral';
+  const projectStatusTone = (s: string) =>
+    s === 'Ready for Review' || s === 'Project Created' ? 'success' : 'warning';
+
+  return (
+    <PortalShell
+      workspaceLabel="Student Workspace"
+      navItems={STUDENT_NAV}
+      mobileBottomNavIds={['dashboard', 'team-formation', 'reviews', 'attendance']}
+      activeView={activeView}
+      onSelectView={setActiveView}
+    >
+      {/* ==================== DASHBOARD ==================== */}
+      {activeView === 'dashboard' && (
+        <div className="flex flex-col gap-4">
+          {!dismissBanner && pendingPdfUpload && (
+            <Card className="p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 border-primary/20">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
+                  <BellRing className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone="warning">{pendingPdfUpload.stage.name} Action</Badge>
+                    <h2 className="font-headline text-title-md text-on-surface">
+                      Upload Required Documents for {pendingPdfUpload.stage.name}
+                    </h2>
+                  </div>
+                  <p className="font-body text-body-sm text-on-surface-muted mt-0.5 truncate">
+                    {pendingPdfUpload.submission?.reviewer_comments ||
+                      `Signed PDF due before ${formatDate(pendingPdfUpload.stage.default_deadline)}.`}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button type="button" onClick={() => setActiveView('reviews')} className={BTN_PRIMARY}>
+                  Open Reviews <ArrowRight className="w-4 h-4" />
+                </button>
+                <button type="button" onClick={() => setDismissBanner(true)} className="p-1 text-on-surface-muted hover:text-on-surface">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </Card>
+          )}
+
+          <Card className="p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-col gap-1.5">
+              <p className="font-label text-[11px] uppercase tracking-[0.06em] text-primary">
+                Student Workspace • GE23627 • Semester {myStudent?.semester ?? 6} • 2026–2027
+              </p>
+              <h1 className="font-headline text-display-md-mobile sm:text-display-md text-on-surface">
+                Welcome back, {myStudent?.student_name ?? session.user.full_name}
+              </h1>
+              <div className="flex flex-wrap items-center gap-2 mt-1">
+                <Badge tone="neutral" mono>{myStudent?.roll_number ?? '—'}</Badge>
+                {myStudent?.bucket && <Badge tone="neutral">{myStudent.bucket}</Badge>}
+                {myTeamData ? (
+                  <>
+                    <Badge tone="primary" mono>
+                      {myTeamData.team.team_name}
+                      {!myTeamData.team.is_finalized ? ` (${myTeamData.team.team_code})` : ''}
+                    </Badge>
+                    {myTeamData.project ? (
+                      <Badge tone="success" mono>{myTeamData.project.project_code}</Badge>
+                    ) : (
+                      <Badge tone="warning">Project Not Created</Badge>
+                    )}
+                  </>
+                ) : (
+                  <Badge tone="warning">No Active Team Yet</Badge>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              {!myTeamData ? (
+                <button type="button" onClick={() => setActiveView('team-formation')} className={BTN_PRIMARY}>
+                  <UserPlus className="w-4 h-4" /> Create or Join Team
+                </button>
+              ) : !myTeamData.team.is_finalized && myMembership?.is_leader ? (
+                <button type="button" onClick={() => setActiveView('team-formation')} className={BTN_PRIMARY}>
+                  <Lock className="w-4 h-4" /> {myTeamData.members.length >= 2 ? 'Finalize Team' : 'View Team ID'}
+                </button>
+              ) : !myTeamData.project && myMembership?.is_leader ? (
+                <button type="button" onClick={() => setActiveView('my-project')} className={BTN_PRIMARY}>
+                  <FolderPlus className="w-4 h-4" /> Create Project
+                </button>
+              ) : (
+                <button type="button" onClick={() => setActiveView('reviews')} className={BTN_PRIMARY}>
+                  <CloudUpload className="w-4 h-4" /> Upload Review PDF
+                </button>
+              )}
+            </div>
+          </Card>
+
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3.5 items-stretch">
+            <Card className="p-4 flex flex-col justify-between gap-2">
+              <div className="flex items-center justify-between">
+                <span className="font-body text-body-sm text-on-surface-muted">Project Status</span>
+                <span className="w-8 h-8 rounded-full bg-success-container text-on-success-container flex items-center justify-center"><Verified className="w-4 h-4" /></span>
+              </div>
+              <div>
+                <p className="font-headline text-headline-md text-on-surface">{myTeamData?.projectStatus ?? 'No Team'}</p>
+                <p className="font-mono text-[11px] text-primary mt-0.5 truncate">
+                  {myTeamData?.project?.project_code ??
+                    (!myTeamData?.team.is_finalized ? myTeamData?.team.team_code : 'Team Finalized') ??
+                    'Create team first'}
+                </p>
+              </div>
+            </Card>
+            <Card className="p-4 flex flex-col justify-between gap-2">
+              <div className="flex items-center justify-between">
+                <span className="font-body text-body-sm text-on-surface-muted">Review Progress</span>
+                <span className="w-8 h-8 rounded-full bg-primary-container text-primary flex items-center justify-center"><ClipboardCheck className="w-4 h-4" /></span>
+              </div>
+              <div>
+                <p className="font-headline text-headline-md text-on-surface tabular-nums">{completedReviews} / {stages.length || 4}</p>
+                <p className="font-body text-[12px] text-primary mt-0.5 tabular-nums">
+                  {totalEvaluatedMax > 0 ? `Score: ${totalObtained} / ${totalEvaluatedMax}` : 'Awaiting published marks'}
+                </p>
+              </div>
+            </Card>
+            <Card className="p-4 flex flex-col justify-between gap-2">
+              <div className="flex items-center justify-between">
+                <span className="font-body text-body-sm text-on-surface-muted">Upcoming Review</span>
+                <span className="w-8 h-8 rounded-full bg-warning-container text-on-warning-container flex items-center justify-center"><CalendarDays className="w-4 h-4" /></span>
+              </div>
+              <div>
+                <p className="font-headline text-headline-md text-on-surface tabular-nums">
+                  {nextScheduled?.schedule ? formatDate(nextScheduled.schedule.scheduled_date) : 'TBA'}
+                </p>
+                <p className="font-body text-[12px] text-on-surface-muted mt-0.5 truncate">
+                  {nextScheduled?.schedule
+                    ? `${nextScheduled.stage.name} • ${nextScheduled.schedule.start_time} – ${nextScheduled.schedule.end_time}`
+                    : 'No published schedule yet'}
+                </p>
+              </div>
+            </Card>
+            <Card className="p-4 flex flex-col justify-between gap-2">
+              <div className="flex items-center justify-between">
+                <span className="font-body text-body-sm text-on-surface-muted">Pending Tasks</span>
+                <span className="w-8 h-8 rounded-full bg-primary-container text-primary flex items-center justify-center"><CheckSquare className="w-4 h-4" /></span>
+              </div>
+              <div>
+                <p className="font-headline text-headline-md text-on-surface tabular-nums">{pendingTasksCount} {pendingTasksCount === 1 ? 'Task' : 'Tasks'}</p>
+                <p className="font-body text-[12px] text-on-surface-muted mt-0.5">
+                  Attendance: {attendanceCompleted.length > 0 ? `${attendancePct}%` : '—'}
+                </p>
+              </div>
+            </Card>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <Card className="lg:col-span-8 p-4 sm:p-5 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-headline text-headline-md text-on-surface">Review Milestones &amp; Published Marks</h2>
+                <button type="button" onClick={() => setActiveView('reviews')} className="font-label text-label-sm text-primary hover:underline">All Reviews →</button>
+              </div>
+              {stageRows.length === 0 ? (
+                <p className="font-body text-body-sm text-on-surface-muted py-4">No review stages configured yet.</p>
+              ) : (
+                <div className="overflow-x-auto rounded-md border border-outline-subtle">
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-surface-canvas border-b border-outline-subtle">
+                      <tr>
+                        <th className="px-3.5 py-2 font-label text-[11px] uppercase text-on-surface-muted">Stage</th>
+                        <th className="px-3.5 py-2 font-label text-[11px] uppercase text-on-surface-muted">Common Schedule</th>
+                        <th className="px-3.5 py-2 font-label text-[11px] uppercase text-on-surface-muted">Marks</th>
+                        <th className="px-3.5 py-2 font-label text-[11px] uppercase text-on-surface-muted">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-outline-subtle">
+                      {stageRows.map(({ stage, schedule, myMark }) => (
+                        <tr key={stage.id}>
+                          <td className="px-3.5 py-2.5 font-label text-body-sm font-bold text-on-surface whitespace-nowrap">{stage.name}</td>
+                          <td className="px-3.5 py-2.5 font-body text-[12px] text-on-surface-muted tabular-nums whitespace-nowrap">
+                            {schedule ? `${formatDate(schedule.scheduled_date)} • ${schedule.start_time} – ${schedule.end_time}` : 'Not Published'}
+                          </td>
+                          <td className="px-3.5 py-2.5 font-mono text-mono-sm text-on-surface tabular-nums whitespace-nowrap">
+                            {myMark ? `${myMark.marks_obtained} / ${myMark.max_marks}` : `— / ${getStageMaxMarks(stage)}`}
+                          </td>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap">
+                            {myMark ? <Badge tone="success">Published</Badge> : schedule ? <Badge tone="neutral">Scheduled</Badge> : <Badge tone="neutral">Not Started</Badge>}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+
+            <div className="lg:col-span-4 flex flex-col gap-4">
+              <Card className="p-4 flex flex-col gap-3">
+                <h2 className="font-headline text-title-md text-on-surface">Assigned Faculty Reviewer</h2>
+                <div className="bg-surface-canvas border border-outline-subtle rounded-md p-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-headline text-title-md text-primary truncate">
+                      {assignedReviewer?.faculty_name ?? 'Not Assigned'}
+                    </p>
+                    <p className="font-mono text-[11px] text-on-surface-muted">
+                      {assignedReviewer ? `${assignedReviewer.faculty_id} • ${assignedReviewer.designation || 'Faculty'}` : '—'}
+                    </p>
+                    <p className="font-body text-[11px] text-on-surface-muted truncate">{assignedReviewer?.email ?? ''}</p>
+                  </div>
+                  <Badge tone={assignedReviewer ? 'success' : 'warning'}>{assignedReviewer ? 'Assigned' : 'Pending'}</Badge>
+                </div>
+              </Card>
+
+              <Card className="p-4 flex flex-col gap-2.5">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-headline text-title-md text-on-surface">Recent Notifications</h2>
+                  <button type="button" onClick={() => setActiveView('notifications')} className="font-label text-label-sm text-primary hover:underline">View All</button>
+                </div>
+                {recentNotifications.length === 0 ? (
+                  <p className="font-body text-body-sm text-on-surface-muted">No notifications yet.</p>
+                ) : (
+                  recentNotifications.map((n) => (
+                    <button key={n.id} type="button" onClick={() => handleNotificationNavigate(n)} className="text-left p-2.5 rounded-md bg-surface-canvas border border-outline-subtle hover:border-primary">
+                      <p className="font-label text-body-sm font-bold text-on-surface truncate">{n.title}</p>
+                      <p className="font-body text-[12px] text-on-surface-muted mt-0.5 line-clamp-2">{n.message}</p>
+                    </button>
+                  ))
+                )}
+              </Card>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== TEAM FORMATION (Unified with My Team) ==================== */}
+      {activeView === 'team-formation' && (
+        myTeamData ? (
+          <div className="flex flex-col gap-4">
+            {/* Top Summary Card (matching Image 1, hiding Team ID after finalization) */}
+            <Card className="p-5 flex flex-col gap-4">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!myTeamData.team.is_finalized && (
+                      <Badge tone="primary" mono>Team ID: {myTeamData.team.team_code}</Badge>
+                    )}
+                    {(myStudent?.section || myStudent?.bucket) && (
+                      <Badge tone="neutral">
+                        {myStudent.section ? `Section ${myStudent.section}` : myStudent.bucket}
+                      </Badge>
+                    )}
+                    <Badge tone={teamStatusTone(myTeamData.teamStatus)}>{myTeamData.teamStatus}</Badge>
+                    <Badge tone="success">
+                      {myTeamData.members.length} / {myTeamData.team.max_capacity} Members (Min 2)
+                    </Badge>
+                  </div>
+                  <h1 className="font-headline text-headline-lg text-on-surface mt-1">
+                    {myTeamData.team.team_name}
+                  </h1>
+                  <p className="font-body text-body-sm text-on-surface-muted">
+                    Department of {myTeamData.team.department === 'Information Technology' ? 'IT' : myTeamData.team.department}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {!myTeamData.team.is_finalized && (
+                    <button type="button" onClick={() => void handleCopyCode(myTeamData.team.team_code)} className={BTN_OUTLINE}>
+                      <Copy className="w-4 h-4" /> {copiedCode ? 'Copied!' : 'Copy Team ID'}
+                    </button>
+                  )}
+                  {myMembership?.is_leader && !myTeamData.team.is_finalized && myTeamData.members.length >= 2 && (
+                    <button type="button" onClick={() => setConfirmFinalizeOpen(true)} className={BTN_PRIMARY}>
+                      <ShieldCheck className="w-4 h-4" /> Finalize Team
+                    </button>
+                  )}
+                  {myTeamData.team.is_finalized && !myTeamData.project && myMembership?.is_leader && (
+                    <button type="button" onClick={() => setActiveView('my-project')} className={BTN_PRIMARY}>
+                      <FolderPlus className="w-4 h-4" /> Create Project
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-outline-subtle flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2 text-[12px]">
+                  <span className="font-body text-on-surface-muted">Team Formation Progress</span>
+                  <span className={`font-label font-semibold ${myTeamData.team.is_finalized ? 'text-success' : 'text-primary'}`}>
+                    {myTeamData.team.is_finalized
+                      ? 'Team Finalized & Locked'
+                      : myTeamData.members.length >= 2
+                      ? 'Ready to Finalize'
+                      : 'Waiting for Member (Min 2)'}
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-surface-canvas overflow-hidden border border-outline-subtle">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      myTeamData.team.is_finalized ? 'bg-success w-full' : myTeamData.members.length >= 2 ? 'bg-primary w-3/4' : 'bg-warning w-1/2'
+                    }`}
+                  />
+                </div>
+              </div>
+            </Card>
+
+            {/* Bottom 2-Column Grid: Team Members + Assigned Reviewer */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              <Card className="lg:col-span-8 p-5 flex flex-col gap-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-headline text-title-md text-on-surface">
+                    Team Members ({myTeamData.members.length})
+                  </h2>
+                  <span className="font-body text-[12px] text-on-surface-muted">
+                    Max {myTeamData.team.max_capacity} members
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  {myTeamData.members.map(({ membership, student }) => (
+                    <div
+                      key={membership.id}
+                      className="p-4 rounded-xl bg-surface-canvas/50 border border-outline-subtle flex flex-col gap-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-full bg-primary-container text-primary font-label text-label-sm flex items-center justify-center shrink-0">
+                            {getInitials(student.student_name)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-headline text-title-md text-on-surface truncate">{student.student_name}</p>
+                            <p className="font-mono text-[12px] text-primary font-semibold">{student.roll_number}</p>
+                          </div>
+                        </div>
+                        {membership.is_leader && <Badge tone="success">Leader</Badge>}
+                      </div>
+                      <div className="pt-2 border-t border-outline-subtle flex flex-col gap-1 text-[12px] text-on-surface-muted">
+                        <span>
+                          {student.department === 'Information Technology' ? 'IT' : student.department} • Year 3 / Sem {student.semester}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 truncate">
+                          <Mail className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{student.email}</span>
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+
+              <div className="lg:col-span-4 flex flex-col gap-4">
+                <Card className="p-5 flex flex-col gap-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h2 className="font-headline text-title-md text-on-surface">Assigned Reviewer</h2>
+                      <p className="font-body text-[12px] text-on-surface-muted">
+                        {assignedReviewer ? `${assignedReviewer.faculty_id} • ${assignedReviewer.designation || 'Faculty'}` : 'Faculty Verifier'}
+                      </p>
+                    </div>
+                    <Badge tone={assignedReviewer ? 'success' : 'warning'}>
+                      {assignedReviewer ? 'Assigned' : 'Pending'}
+                    </Badge>
+                  </div>
+                  {assignedReviewer ? (
+                    <div className="p-3.5 rounded-xl bg-primary-container/25 border border-primary/20 flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-full bg-primary text-on-primary font-label text-label-sm flex items-center justify-center shrink-0">
+                        {getInitials(assignedReviewer.faculty_name)}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-headline text-title-md text-on-surface truncate">{assignedReviewer.faculty_name}</p>
+                        <p className="font-body text-[12px] text-primary truncate">{assignedReviewer.email}</p>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="font-body text-body-sm text-on-surface-muted">No reviewer assigned yet.</p>
+                  )}
+                </Card>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <SectionHeader
+              eyebrow="Team Formation • GE23627"
+              title="Create or Join a Team"
+              subtitle="Step 1: Create your team using only a Team Name, or join an existing team using its Team ID. Step 2: Finalize your team to unlock Project Creation."
+              actions={formationLocked ? <Badge tone="warning">Formation Locked</Badge> : <Badge tone="success">Open</Badge>}
+            />
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <Card className="p-5 flex flex-col gap-4">
+                <div>
+                  <h2 className="font-headline text-headline-md text-on-surface">Create New Team</h2>
+                  <p className="font-body text-body-sm text-on-surface-muted mt-0.5">Enter only a Team Name. A unique 6-character Team ID is generated automatically.</p>
+                </div>
+                <form onSubmit={handleCreateTeam} className="flex flex-col gap-3">
+                  <label className="flex flex-col gap-1">
+                    <span className="font-label text-[11px] uppercase text-on-surface-muted">Team Name *</span>
+                    <input type="text" required disabled={formationLocked} value={teamNameInput} onChange={(e) => setTeamNameInput(e.target.value)} placeholder="e.g., Syntax Squad" className={INPUT_CLS} />
+                  </label>
+                  <button type="submit" disabled={creatingTeam || formationLocked} className={BTN_PRIMARY}>
+                    <PlusCircle className="w-4 h-4" /> {creatingTeam ? 'Creating...' : 'Create Team & Generate Team ID'}
+                  </button>
+                </form>
+                {createdTeamInfo && (
+                  <div className="p-4 rounded-md bg-primary-container/60 border border-primary/20 flex items-center justify-between gap-2">
+                    <div>
+                      <p className="font-label text-[11px] uppercase text-on-primary-container">{createdTeamInfo.team_name}</p>
+                      <p className="font-mono text-headline-md text-primary mt-0.5">{createdTeamInfo.team_code}</p>
+                    </div>
+                    <button type="button" onClick={() => void handleCopyCode(createdTeamInfo.team_code)} className={BTN_OUTLINE}>
+                      <Copy className="w-4 h-4" /> {copiedCode ? 'Copied!' : 'Copy Team ID'}
+                    </button>
+                  </div>
+                )}
+              </Card>
+
+              <Card className="p-5 flex flex-col gap-4">
+                <div>
+                  <h2 className="font-headline text-headline-md text-on-surface">Join Existing Team</h2>
+                  <p className="font-body text-body-sm text-on-surface-muted mt-0.5">Verify a 5–6 character Team ID to view team details and confirm joining.</p>
+                </div>
+                <div className="flex gap-2">
+                  <input type="text" maxLength={6} disabled={formationLocked} value={joinCodeInput} onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())} placeholder="Enter Team ID" className={`${INPUT_CLS} font-mono uppercase`} />
+                  <button type="button" disabled={formationLocked || !joinCodeInput.trim()} onClick={() => void handleVerifyCode()} className={`${BTN_SECONDARY} shrink-0`}>Verify Team</button>
+                </div>
+                {verifyError && <div className="p-3 rounded-md bg-error-container text-on-error-container text-body-sm">{verifyError}</div>}
+                {verifiedPreview && (
+                  <div className="p-4 rounded-md bg-surface-canvas border border-outline-subtle flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-mono-md text-primary">{verifiedPreview.team_code}</span>
+                      <Badge tone={verifiedPreview.is_locked || verifiedPreview.member_count >= verifiedPreview.max_capacity ? 'error' : 'success'}>
+                        {verifiedPreview.member_count} / {verifiedPreview.max_capacity} Members
+                      </Badge>
+                    </div>
+                    <p className="font-headline text-title-md text-on-surface">{verifiedPreview.team_name}</p>
+                    <p className="font-body text-body-sm text-on-surface-muted">Leader: {verifiedPreview.leader_name} ({verifiedPreview.leader_roll_number})</p>
+                    <p className="font-body text-[12px] text-on-surface-muted">Members: {verifiedPreview.member_names.join(', ')}</p>
+                    {verifiedPreview.is_finalized ? (
+                      <Badge tone="error">Team Finalized — Joining Closed</Badge>
+                    ) : !verifiedPreview.is_locked && verifiedPreview.member_count < verifiedPreview.max_capacity && (
+                      <button type="button" disabled={joiningTeam} onClick={() => void handleJoinTeam()} className={`${BTN_PRIMARY} mt-1`}>
+                        <UserCheck className="w-4 h-4" /> {joiningTeam ? 'Joining...' : 'Confirm Joining'}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </Card>
+            </div>
+          </div>
+        )
+      )}
+
+      {/* ==================== MY PROJECT (Improved UI/UX) ==================== */}
+      {activeView === 'my-project' && (
+        !myTeamData ? (
+          <EmptyState icon={<FolderOpen className="w-5 h-5" />} title="Create or join a team first" description="Form a team before creating a project." action={<button type="button" onClick={() => setActiveView('team-formation')} className={BTN_PRIMARY}>Team Formation</button>} />
+        ) : myTeamData.project ? (
+          <div className="flex flex-col gap-4">
+            <Card className="p-5 sm:p-6 flex flex-col gap-4">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="flex flex-col gap-2 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone="success" mono>Final Project ID: {myTeamData.project.project_code}</Badge>
+                    {!myTeamData.team.is_finalized && (
+                      <Badge tone="primary" mono>Team ID: {myTeamData.team.team_code}</Badge>
+                    )}
+                    <Badge tone="primary">{myTeamData.project.domain || 'General Innovation'}</Badge>
+                    <Badge tone={projectStatusTone(myTeamData.projectStatus)}>{myTeamData.projectStatus}</Badge>
+                  </div>
+                  <h1 className="font-headline text-display-md-mobile sm:text-headline-lg text-on-surface">
+                    {myTeamData.project.title}
+                  </h1>
+                  <p className="font-body text-body-sm text-on-surface-muted">
+                    Team: <strong className="text-on-surface">{myTeamData.team.team_name}</strong> • Updated {formatDate(myTeamData.project.updated_at)}
+                  </p>
+                </div>
+                {myMembership?.is_leader ? (
+                  <button type="button" onClick={handleOpenEditProject} className={BTN_OUTLINE}>
+                    <Edit3 className="w-4 h-4" /> Edit Project
+                  </button>
+                ) : (
+                  <Badge tone="neutral">View Only</Badge>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-outline-subtle">
+                <div className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle">
+                  <p className="font-label text-[11px] uppercase text-on-surface-muted">Domain</p>
+                  <p className="font-label text-body-sm font-bold text-on-surface mt-0.5 truncate">
+                    {myTeamData.project.domain || 'General Innovation'}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle">
+                  <p className="font-label text-[11px] uppercase text-on-surface-muted">Reviews Completed</p>
+                  <p className="font-headline text-title-md text-primary mt-0.5 tabular-nums">
+                    {completedReviews} / {stages.length || 4}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle">
+                  <p className="font-label text-[11px] uppercase text-on-surface-muted">Team Members</p>
+                  <p className="font-headline text-title-md text-on-surface mt-0.5 tabular-nums">
+                    {myTeamData.members.length} / {myTeamData.team.max_capacity}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle">
+                  <p className="font-label text-[11px] uppercase text-on-surface-muted">Reviewer</p>
+                  <p className="font-label text-body-sm font-bold text-on-surface mt-0.5 truncate">
+                    {assignedReviewer?.faculty_name ?? 'Pending'}
+                  </p>
+                </div>
+              </div>
+            </Card>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+              <Card className="lg:col-span-5 p-5 flex flex-col gap-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="w-8 h-8 rounded-lg bg-primary-container text-primary flex items-center justify-center shrink-0">
+                    <FolderOpen className="w-4 h-4" />
+                  </span>
+                  <h2 className="font-headline text-title-md text-on-surface">Project Description</h2>
+                </div>
+                <p className="font-body text-body-md text-on-surface leading-relaxed whitespace-pre-wrap">
+                  {myTeamData.project.description}
+                </p>
+              </Card>
+
+              <Card className="lg:col-span-7 p-5 flex flex-col gap-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="w-8 h-8 rounded-lg bg-primary-container text-primary flex items-center justify-center shrink-0">
+                    <FileText className="w-4 h-4" />
+                  </span>
+                  <h2 className="font-headline text-title-md text-on-surface">Project Abstract</h2>
+                </div>
+                <div className="p-4 rounded-xl bg-surface-canvas border border-outline-subtle flex-1">
+                  <p className="font-body text-body-md text-on-surface leading-relaxed whitespace-pre-wrap">
+                    {myTeamData.project.abstract}
+                  </p>
+                </div>
+              </Card>
+            </div>
+          </div>
+        ) : myMembership?.is_leader && !myTeamData.team.is_finalized ? (
+          <EmptyState
+            icon={<Lock className="w-5 h-5" />}
+            title="Finalize Your Team Before Creating a Project"
+            description={
+              myTeamData.members.length < 2
+                ? `Your team currently has ${myTeamData.members.length} member. Share your Team ID (${myTeamData.team.team_code}) so at least one more student joins, then click "Finalize Team" inside Team Formation.`
+                : 'You now have at least 2 members! Go to Team Formation and click "Finalize Team" to lock membership and unlock project creation.'
+            }
+            action={
+              <button type="button" onClick={() => setActiveView('team-formation')} className={BTN_PRIMARY}>
+                Go to Team Formation
+              </button>
+            }
+          />
+        ) : myMembership?.is_leader ? (
+          <Card className="p-5 sm:p-6 flex flex-col gap-4 max-w-3xl">
+            <div>
+              <Badge tone="warning">Project Not Created</Badge>
+              <h1 className="font-headline text-headline-lg text-on-surface mt-1.5">Create Project</h1>
+              <p className="font-body text-body-sm text-on-surface-muted mt-0.5">A unique Final Project ID (e.g., DTI-2027-001) will be generated automatically.</p>
+            </div>
+            <form onSubmit={handleCreateProject} className="flex flex-col gap-3.5">
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] uppercase text-on-surface-muted">Project Title *</span>
+                <input required placeholder="Enter a clear, descriptive project title" value={projTitle} onChange={(e) => setProjTitle(e.target.value)} className={INPUT_CLS} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] uppercase text-on-surface-muted">Domain</span>
+                <input placeholder="e.g., IoT & Sustainability, Healthcare AI" value={projDomain} onChange={(e) => setProjDomain(e.target.value)} className={INPUT_CLS} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] uppercase text-on-surface-muted">Project Description *</span>
+                <textarea required rows={3} placeholder="Summarize the problem statement and solution approach" value={projDesc} onChange={(e) => setProjDesc(e.target.value)} className={INPUT_CLS} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] uppercase text-on-surface-muted">Project Abstract *</span>
+                <textarea required rows={6} placeholder="Detailed overview, methodology, novelty, and SDG impact" value={projAbstract} onChange={(e) => setProjAbstract(e.target.value)} className={INPUT_CLS} />
+              </label>
+              <button type="submit" disabled={creatingProject} className={`${BTN_PRIMARY} self-start`}>
+                <FolderPlus className="w-4 h-4" /> {creatingProject ? 'Creating...' : 'Create Project & Generate Final Project ID'}
+              </button>
+            </form>
+          </Card>
+        ) : (
+          <EmptyState icon={<FolderOpen className="w-5 h-5" />} title="Project Not Created Yet" description="Your Team Leader can create the project from this page." />
+        )
+      )}
+
+      {/* ==================== REVIEWS & MARKS (Published Only + Replace/Delete Confirmation) ==================== */}
+      {activeView === 'reviews' && (
+        <div className="flex flex-col gap-4">
+          <SectionHeader
+            eyebrow="Four-Stage Evaluation"
+            title="Reviews, Marks Split-Up & Signed PDFs"
+            subtitle={`Roll No: ${myStudent?.roll_number ?? '—'}${myTeamData?.project ? ` • Final Project ID: ${myTeamData.project.project_code}` : ''}`}
+            actions={<ViewToggle mode={reviewsViewMode} onChange={setReviewsViewMode} />}
+          />
+          {publishedStageRows.length === 0 ? (
+            <EmptyState
+              icon={<ClipboardCheck className="w-5 h-5" />}
+              title="No published reviews yet"
+              description="Once your reviewer publishes a review schedule or marks, it will appear here for document upload and mark viewing."
+            />
+          ) : reviewsViewMode === 'card' ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {publishedStageRows.map(({ stage, schedule, myMark, submissions }) => (
+                <Card key={stage.id} className="p-4 sm:p-5 flex flex-col gap-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h2 className="font-headline text-headline-md text-on-surface">{stage.name} — {stage.subtitle}</h2>
+                      <p className="font-body text-[12px] text-on-surface-muted mt-0.5">
+                        {schedule ? `${formatDate(schedule.scheduled_date)} • ${schedule.start_time} – ${schedule.end_time} • ${schedule.venue}` : 'Schedule not published yet'}
+                      </p>
+                    </div>
+                    <Badge tone={myMark ? 'success' : 'primary'}>{myMark ? 'Marks Published' : 'Published'}</Badge>
+                  </div>
+                  {myMark ? (
+                    <CriteriaScoreBreakdown stage={stage} criteriaScores={myMark.criteria_scores} total={Number(myMark.marks_obtained)} maxMarks={Number(myMark.max_marks)} />
+                  ) : (
+                    <div className="flex items-center justify-between p-3 rounded-md bg-surface-canvas border border-outline-subtle">
+                      <span className="text-body-sm text-on-surface-muted">Maximum Marks</span>
+                      <span className="font-mono text-mono-md">— / {getStageMaxMarks(stage)}</span>
+                    </div>
+                  )}
+                  {myMark?.feedback && <p className="text-body-sm text-on-surface-muted"><strong className="text-on-surface">Feedback:</strong> {myMark.feedback}</p>}
+
+                  {myTeamData && (stage.required_files ?? ['Review PDF']).map((docLabel) => {
+                    const existing = submissions.find((s) => s.document_label === docLabel) ?? (docLabel === 'Review PDF' ? submissions[0] : undefined);
+                    const upKey = `${stage.id}:${docLabel}`;
+                    return (
+                      <div key={docLabel} className="pt-3 border-t border-outline-subtle flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-label text-[11px] uppercase tracking-wide text-on-surface-muted">{docLabel}</span>
+                            {existing && (
+                              <p className="font-mono text-[12px] text-primary font-medium truncate mt-0.5">{existing.file_name}</p>
+                            )}
+                          </div>
+                          {existing ? (
+                            <Badge tone={existing.status === 'verified' ? 'success' : existing.status === 'resubmission_requested' ? 'error' : 'warning'}>
+                              {existing.status === 'pending_verification' ? 'Pending Verification' : existing.status.replace(/_/g, ' ')}
+                            </Badge>
+                          ) : (
+                            <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-primary text-on-primary font-label text-[11px] cursor-pointer hover:bg-on-primary-container transition-colors shrink-0">
+                              <CloudUpload className="w-3.5 h-3.5" />
+                              {uploadingKey === upKey ? 'Uploading...' : 'Upload PDF'}
+                              <input type="file" accept="application/pdf" className="hidden" disabled={uploadingKey === upKey} onChange={(e) => { void handlePdfUpload(stage.id, stage.stage_number, docLabel, e.target.files?.[0]); e.target.value = ''; }} />
+                            </label>
+                          )}
+                        </div>
+
+                        {existing && (
+                          <div className="flex flex-wrap items-center justify-end gap-2">
+                            {existing.status !== 'verified' && (
+                              <>
+                                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary-container text-primary font-label text-[11px] cursor-pointer hover:bg-primary hover:text-on-primary transition-colors">
+                                  <RefreshCw className="w-3.5 h-3.5" /> Replace / Change
+                                  <input
+                                    type="file"
+                                    accept="application/pdf"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      if (file) {
+                                        setPendingReplace({ existing, stageId: stage.id, stageNumber: stage.stage_number, docLabel, file });
+                                      }
+                                      e.target.value = '';
+                                    }}
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingDelete(existing)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-error-container text-error font-label text-[11px] hover:bg-error hover:text-on-error transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" /> Delete
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void openPdfPreview(existing.file_path, existing.file_name)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-surface border border-outline text-primary font-label text-[11px] hover:bg-primary-container transition-colors"
+                            >
+                              <Eye className="w-3.5 h-3.5" /> Preview
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <Card className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-surface-canvas border-b border-outline-subtle">
+                  <tr>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Stage</th>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Schedule</th>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Venue</th>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Marks</th>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-subtle">
+                  {publishedStageRows.map(({ stage, schedule, myMark }) => (
+                    <tr key={stage.id}>
+                      <td className="px-4 py-3 font-label text-body-sm font-bold">{stage.name}</td>
+                      <td className="px-4 py-3 font-body text-[12px] tabular-nums">{schedule ? `${formatDate(schedule.scheduled_date)} (${schedule.start_time} – ${schedule.end_time})` : 'Not Published'}</td>
+                      <td className="px-4 py-3 font-body text-[12px]">{schedule?.venue ?? '—'}</td>
+                      <td className="px-4 py-3 font-mono text-mono-sm text-primary">{myMark ? `${myMark.marks_obtained} / ${myMark.max_marks}` : `— / ${getStageMaxMarks(stage)}`}</td>
+                      <td className="px-4 py-3"><Badge tone={myMark ? 'success' : 'neutral'}>{myMark ? 'Published' : 'Scheduled'}</Badge></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* ==================== ATTENDANCE ==================== */}
+      {activeView === 'attendance' && (
+        <div className="flex flex-col gap-4">
+          <SectionHeader eyebrow="Review Attendance" title="Individual Attendance Record" actions={<Badge tone="success">{attendanceCompleted.length > 0 ? `${attendancePct}% (${presentCount}/${attendanceCompleted.length})` : 'No records yet'}</Badge>} />
+          <Card className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead className="bg-surface-canvas border-b border-outline-subtle">
+                <tr>
+                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Stage</th>
+                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Date</th>
+                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Remarks</th>
+                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-outline-subtle">
+                {stageRows.map(({ stage, schedule, attendance }) => (
+                  <tr key={stage.id}>
+                    <td className="px-4 py-3 font-label text-body-sm font-bold">{stage.name}</td>
+                    <td className="px-4 py-3 font-body text-[12px] tabular-nums">{formatDate(attendance?.review_date ?? schedule?.scheduled_date)}</td>
+                    <td className="px-4 py-3 font-body text-[12px] text-on-surface-muted">{attendance?.remarks || '—'}</td>
+                    <td className="px-4 py-3">
+                      <Badge tone={attendance?.status === 'present' ? 'success' : attendance?.status === 'absent' ? 'error' : attendance?.status === 'excused' ? 'warning' : 'neutral'}>
+                        {attendance ? attendance.status : 'Not Started'}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        </div>
+      )}
+
+      {/* ==================== INSTRUCTIONS ==================== */}
+      {activeView === 'instructions' && (
+        <div className="flex flex-col gap-4">
+          <SectionHeader eyebrow="Faculty Directives" title="Reviewer Instructions" actions={<ViewToggle mode={instructionsViewMode} onChange={setInstructionsViewMode} />} />
+          {myInstructions.length === 0 ? (
+            <EmptyState icon={<Megaphone className="w-5 h-5" />} title="No instructions yet" description="Instructions issued by your reviewer or admin will appear here." />
+          ) : instructionsViewMode === 'card' ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {myInstructions.map((ins) => (
+                <Card key={ins.id} className="p-4 sm:p-5 flex flex-col justify-between gap-3">
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge tone={ins.priority === 'urgent' ? 'error' : ins.priority === 'high' ? 'warning' : 'primary'}>
+                        {ins.priority}
+                      </Badge>
+                      <span className="inline-flex items-center gap-1 font-mono text-[11px] text-on-surface-muted tabular-nums">
+                        <CalendarDays className="w-3.5 h-3.5" /> Due: {formatDate(ins.due_date)}
+                      </span>
+                    </div>
+                    <h2 className="font-headline text-title-md text-on-surface">{ins.title}</h2>
+                    <p className="font-body text-body-sm text-on-surface-muted leading-relaxed">{ins.content}</p>
+                  </div>
+                  <div className="pt-3 border-t border-outline-subtle flex items-center justify-between gap-2">
+                    <Badge tone={ins.is_acknowledged ? 'success' : 'warning'}>
+                      {ins.is_acknowledged ? 'Acknowledged' : 'Action Required'}
+                    </Badge>
+                    {!ins.is_acknowledged && (
+                      <button
+                        type="button"
+                        onClick={async () => { await acknowledgeInstruction(ins.id); await refresh(); }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-primary text-on-primary font-label text-[11px] hover:bg-on-primary-container transition-colors"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Acknowledge
+                      </button>
+                    )}
+                  </div>
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <Card className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-surface-canvas border-b border-outline-subtle">
+                  <tr>
+                    <th className="px-4 py-2 font-label text-[11px] uppercase text-on-surface-muted">Title</th>
+                    <th className="px-4 py-2 font-label text-[11px] uppercase text-on-surface-muted">Priority</th>
+                    <th className="px-4 py-2 font-label text-[11px] uppercase text-on-surface-muted">Due</th>
+                    <th className="px-4 py-2 font-label text-[11px] uppercase text-on-surface-muted">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-subtle">
+                  {myInstructions.map((ins) => (
+                    <tr key={ins.id}>
+                      <td className="px-4 py-2.5"><p className="font-label text-body-sm font-bold">{ins.title}</p><p className="text-[12px] text-on-surface-muted">{ins.content}</p></td>
+                      <td className="px-4 py-2.5"><Badge tone="primary">{ins.priority}</Badge></td>
+                      <td className="px-4 py-2.5 text-[12px] tabular-nums">{formatDate(ins.due_date)}</td>
+                      <td className="px-4 py-2.5">{ins.is_acknowledged ? <Badge tone="success">Acknowledged</Badge> : <button type="button" onClick={async () => { await acknowledgeInstruction(ins.id); await refresh(); }} className="font-label text-label-sm text-primary hover:underline">Acknowledge</button>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* ==================== TASKS ==================== */}
+      {activeView === 'tasks' && (
+        <div className="flex flex-col gap-4">
+          <SectionHeader eyebrow="Deliverables" title="Assigned Tasks" actions={<ViewToggle mode={tasksViewMode} onChange={setTasksViewMode} />} />
+          {myTasks.length === 0 ? (
+            <EmptyState icon={<CheckSquare className="w-5 h-5" />} title="No tasks assigned" description="Tasks assigned to your team by your reviewer will appear here." />
+          ) : tasksViewMode === 'card' ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {myTasks.map((t) => {
+                const done = t.status === 'completed';
+                return (
+                  <Card key={t.id} className={`p-4 sm:p-5 flex flex-col justify-between gap-3 ${done ? 'bg-surface-canvas/60' : ''}`}>
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge tone={t.priority === 'urgent' ? 'error' : t.priority === 'high' ? 'warning' : 'primary'}>
+                          {t.priority}
+                        </Badge>
+                        <Badge tone={done ? 'success' : 'warning'}>{done ? 'Completed' : t.status.replace('_', ' ')}</Badge>
+                      </div>
+                      <label className="flex items-start gap-2.5 cursor-pointer pt-1">
+                        <input
+                          type="checkbox"
+                          checked={done}
+                          onChange={async () => { await updateTaskStatus(t.id, done ? 'in_progress' : 'completed'); await refresh(); }}
+                          className="mt-1 rounded-sm border-outline text-primary"
+                        />
+                        <div className="min-w-0">
+                          <p className={`font-headline text-title-md ${done ? 'line-through text-on-surface-muted' : 'text-on-surface'}`}>{t.title}</p>
+                          <p className="font-body text-body-sm text-on-surface-muted mt-1 leading-relaxed">{t.description}</p>
+                        </div>
+                      </label>
+                    </div>
+                    <div className="flex items-center justify-between pt-2.5 border-t border-outline-subtle">
+                      <span className="inline-flex items-center gap-1 font-mono text-[11px] text-on-surface-muted tabular-nums">
+                        <CalendarDays className="w-3.5 h-3.5" /> Due: {formatDate(t.due_date)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => { await updateTaskStatus(t.id, done ? 'in_progress' : 'completed'); await refresh(); }}
+                        className={`px-3 py-1 rounded-full font-label text-[11px] transition-colors ${
+                          done ? 'bg-surface border border-outline text-on-surface-muted hover:text-primary' : 'bg-primary-container text-primary hover:bg-primary hover:text-on-primary'
+                        }`}
+                      >
+                        {done ? 'Reopen' : 'Mark Done'}
+                      </button>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          ) : (
+            <Card className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-surface-canvas border-b border-outline-subtle">
+                  <tr>
+                    <th className="px-4 py-2 font-label text-[11px] uppercase text-on-surface-muted">Done</th>
+                    <th className="px-4 py-2 font-label text-[11px] uppercase text-on-surface-muted">Task</th>
+                    <th className="px-4 py-2 font-label text-[11px] uppercase text-on-surface-muted">Due</th>
+                    <th className="px-4 py-2 font-label text-[11px] uppercase text-on-surface-muted">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-subtle">
+                  {myTasks.map((t) => {
+                    const done = t.status === 'completed';
+                    return (
+                      <tr key={t.id}>
+                        <td className="px-4 py-2.5"><input type="checkbox" checked={done} onChange={async () => { await updateTaskStatus(t.id, done ? 'in_progress' : 'completed'); await refresh(); }} className="rounded-sm border-outline text-primary" /></td>
+                        <td className="px-4 py-2.5 font-label text-body-sm font-bold">{t.title}</td>
+                        <td className="px-4 py-2.5 text-[12px] tabular-nums">{formatDate(t.due_date)}</td>
+                        <td className="px-4 py-2.5"><Badge tone={done ? 'success' : 'warning'}>{done ? 'Completed' : t.status.replace('_', ' ')}</Badge></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {activeView === 'notifications' && <NotificationsPage heading="Student Notifications" onNavigateNotification={handleNotificationNavigate} />}
+      {activeView === 'profile' && <ProfilePage />}
+      {activeView === 'support' && <SupportTicketsPage initialTicketId={focusedTicketId} />}
+
+      <Modal open={editProjectOpen} onClose={() => setEditProjectOpen(false)} title="Edit Project Details" subtitle={`Final Project ID: ${myTeamData?.project?.project_code ?? ''}`} maxWidth="max-w-2xl">
+        <form onSubmit={handleSaveProject} className="flex flex-col gap-3">
+          <input required value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className={INPUT_CLS} placeholder="Project Title" />
+          <input value={editDomain} onChange={(e) => setEditDomain(e.target.value)} className={INPUT_CLS} placeholder="Domain" />
+          <textarea required rows={3} value={editDesc} onChange={(e) => setEditDesc(e.target.value)} className={INPUT_CLS} placeholder="Project Description" />
+          <textarea required rows={7} value={editAbstract} onChange={(e) => setEditAbstract(e.target.value)} className={INPUT_CLS} placeholder="Project Abstract" />
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setEditProjectOpen(false)} className={BTN_OUTLINE}>Cancel</button>
+            <button type="submit" className={BTN_PRIMARY}>Save Changes</button>
+          </div>
+        </form>
+      </Modal>
+      <ConfirmDialog
+        open={confirmFinalizeOpen}
+        title="Finalize Team Membership?"
+        description={`Once finalized, membership for "${myTeamData?.team.team_name ?? ''}" (${myTeamData?.members.length ?? 0} members) will be permanently locked.`}
+        confirmLabel={finalizingTeam ? 'Finalizing...' : 'Yes, Finalize Team'}
+        onCancel={() => setConfirmFinalizeOpen(false)}
+        onConfirm={() => void handleFinalizeTeam()}
+      >
+        <div className="p-3 rounded-md bg-warning-container/60 border border-warning/25 text-[12px] text-on-warning-container space-y-1">
+          <p>• New members will no longer be able to join using the Team ID.</p>
+          <p>• Current members cannot leave through student actions.</p>
+          <p>• Project creation will immediately unlock for the Team Leader.</p>
+        </div>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={Boolean(pendingReplace)}
+        title="Replace Uploaded PDF?"
+        description={`Are you sure you want to replace "${pendingReplace?.existing.file_name ?? ''}" with "${pendingReplace?.file.name ?? ''}"?`}
+        confirmLabel={managingSubmission ? 'Replacing...' : 'Yes, Replace File'}
+        onCancel={() => setPendingReplace(null)}
+        onConfirm={() => void handleConfirmReplace()}
+      >
+        <p className="font-body text-body-sm text-on-surface-muted">
+          The previous file will be removed and the new PDF will be submitted for reviewer verification.
+        </p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="Delete Uploaded PDF?"
+        description={`Are you sure you want to permanently delete "${pendingDelete?.file_name ?? ''}"?`}
+        confirmLabel={managingSubmission ? 'Deleting...' : 'Yes, Delete File'}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => void handleConfirmDelete()}
+      >
+        <p className="font-body text-body-sm text-on-surface-muted">
+          You can upload a new PDF for this document slot anytime before it is verified.
+        </p>
+      </ConfirmDialog>
+    </PortalShell>
+  );
+}

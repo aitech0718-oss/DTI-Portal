@@ -1,0 +1,474 @@
+import React, { useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileText,
+  Info,
+  LayoutGrid,
+  Table2,
+  X,
+} from 'lucide-react';
+
+export function Card({
+  children,
+  className = '',
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`bg-surface border border-[#E5DBE8] rounded-xl shadow-[0_2px_10px_-3px_rgba(106,28,143,0.08)] ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
+
+export type BadgeTone = 'primary' | 'success' | 'warning' | 'error' | 'neutral';
+
+export function Badge({
+  children,
+  tone = 'neutral',
+  mono = false,
+  className = '',
+}: {
+  children: React.ReactNode;
+  tone?: BadgeTone;
+  mono?: boolean;
+  className?: string;
+}) {
+  const tones: Record<BadgeTone, string> = {
+    primary: 'bg-primary-container text-on-primary-container border border-primary/15',
+    success: 'bg-success-container text-on-success-container border border-success/20',
+    warning: 'bg-warning-container text-on-warning-container border border-warning/25',
+    error: 'bg-error-container text-on-error-container border border-error/20',
+    neutral: 'bg-surface-canvas text-on-surface-muted border border-outline',
+  };
+  return (
+    <span
+      className={`inline-flex items-center justify-center gap-1 px-2.5 py-0.5 rounded-full leading-tight whitespace-nowrap align-middle shrink-0 ${
+        mono ? 'font-mono text-[11px] font-semibold tracking-wide' : 'font-label text-[11px] font-bold tracking-[0.02em]'
+      } ${tones[tone]} ${className}`}
+    >
+      {children}
+    </span>
+  );
+}
+
+// ============================================================================
+// PERSISTED ACTIVE VIEW HOOK (stays on current page across browser reloads)
+// ============================================================================
+export function usePersistedView(storageKey: string, defaultView = 'dashboard'): [string, (v: string) => void] {
+  const fullKey = `rec_dti_page_${storageKey}`;
+  const [view, setViewState] = useState<string>(() => {
+    try {
+      const hash = window.location.hash.replace(/^#/, '');
+      if (hash) return hash;
+      const saved = sessionStorage.getItem(fullKey) || localStorage.getItem(fullKey);
+      if (saved) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return defaultView;
+  });
+
+  const setView = (next: string) => {
+    setViewState(next);
+    try {
+      sessionStorage.setItem(fullKey, next);
+      localStorage.setItem(fullKey, next);
+      if (window.location.hash !== `#${next}`) {
+        window.history.replaceState(null, '', `#${next}`);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  return [view, setView];
+}
+
+// ============================================================================
+// CHANGE 8: REUSABLE CARD / TABLE VIEW TOGGLE (persisted per session key)
+// ============================================================================
+export type ViewMode = 'card' | 'table';
+
+export function useViewMode(storageKey: string, initial: ViewMode = 'table'): [ViewMode, (m: ViewMode) => void] {
+  const fullKey = `rec_dti_view_${storageKey}`;
+  const [mode, setModeState] = useState<ViewMode>(() => {
+    try {
+      const saved = sessionStorage.getItem(fullKey);
+      if (saved === 'card' || saved === 'table') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return initial;
+  });
+
+  const setMode = (next: ViewMode) => {
+    setModeState(next);
+    try {
+      sessionStorage.setItem(fullKey, next);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  return [mode, setMode];
+}
+
+export function ViewToggle({
+  mode,
+  onChange,
+}: {
+  mode: ViewMode;
+  onChange: (m: ViewMode) => void;
+}) {
+  return (
+    <div
+      className="inline-flex items-center bg-surface-canvas border border-outline-subtle rounded-full p-0.5 shrink-0"
+      role="group"
+      aria-label="Toggle view mode"
+    >
+      <button
+        type="button"
+        onClick={() => onChange('card')}
+        title="Card View"
+        aria-label="Card View"
+        aria-pressed={mode === 'card'}
+        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-label text-[11px] transition-colors ${
+          mode === 'card'
+            ? 'bg-primary text-on-primary shadow-sm'
+            : 'text-on-surface-muted hover:text-primary'
+        }`}
+      >
+        <LayoutGrid className="w-3.5 h-3.5" />
+        <span className="hidden sm:inline">Cards</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => onChange('table')}
+        title="Table View"
+        aria-label="Table View"
+        aria-pressed={mode === 'table'}
+        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-label text-[11px] transition-colors ${
+          mode === 'table'
+            ? 'bg-primary text-on-primary shadow-sm'
+            : 'text-on-surface-muted hover:text-primary'
+        }`}
+      >
+        <Table2 className="w-3.5 h-3.5" />
+        <span className="hidden sm:inline">Table</span>
+      </button>
+    </div>
+  );
+}
+
+export function SectionHeader({
+  eyebrow,
+  title,
+  subtitle,
+  actions,
+}: {
+  eyebrow?: string;
+  title: string;
+  subtitle?: string;
+  actions?: React.ReactNode;
+}) {
+  return (
+    <Card className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0">
+        {eyebrow && (
+          <p className="font-label text-[11px] uppercase tracking-[0.06em] text-primary">
+            {eyebrow}
+          </p>
+        )}
+        <h1 className="font-headline text-headline-md sm:text-headline-lg text-on-surface leading-snug mt-0.5">
+          {title}
+        </h1>
+        {subtitle && (
+          <p className="font-body text-body-sm sm:text-body-md text-on-surface-muted mt-0.5">
+            {subtitle}
+          </p>
+        )}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
+    </Card>
+  );
+}
+
+export function Modal({
+  open,
+  onClose,
+  title,
+  subtitle,
+  children,
+  maxWidth = 'max-w-xl',
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+  maxWidth?: string;
+}) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-4 backdrop-blur-[2px]">
+      <div
+        className={`w-full ${maxWidth} bg-surface border border-outline-subtle rounded-lg shadow-xl overflow-hidden flex flex-col max-h-[90vh]`}
+      >
+        <div className="flex items-start justify-between gap-4 px-5 py-3.5 border-b border-outline-subtle">
+          <div className="min-w-0">
+            <h2 className="font-headline text-headline-md text-on-surface truncate">{title}</h2>
+            {subtitle && (
+              <p className="font-body text-body-sm text-on-surface-muted mt-0.5">{subtitle}</p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="p-1.5 rounded-full text-on-surface-muted hover:bg-primary-container hover:text-primary transition-colors shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="p-5 overflow-y-auto">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function ConfirmDialog({
+  open,
+  title,
+  description,
+  children,
+  confirmLabel = 'Confirm',
+  cancelLabel = 'Cancel',
+  danger = false,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  title: string;
+  description?: string;
+  children?: React.ReactNode;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-on-surface/40 p-4 backdrop-blur-[1px]">
+      <div className="w-full max-w-md bg-surface border border-outline-subtle rounded-lg shadow-xl p-5 flex flex-col gap-4">
+        <div className="flex items-start gap-3">
+          <div
+            className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+              danger ? 'bg-error-container text-error' : 'bg-primary-container text-primary'
+            }`}
+          >
+            <AlertCircle className="w-5 h-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h3 className="font-headline text-headline-md text-on-surface">{title}</h3>
+            {description && (
+              <p className="font-body text-body-md text-on-surface-muted mt-1">{description}</p>
+            )}
+            {children && <div className="mt-3">{children}</div>}
+          </div>
+        </div>
+        <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-outline-subtle">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="px-4 py-1.5 rounded-full bg-surface border border-outline text-on-surface font-label text-label-sm hover:bg-surface-canvas"
+          >
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className={`px-4 py-1.5 rounded-full font-label text-label-sm transition-colors ${
+              danger
+                ? 'bg-error text-on-error hover:bg-on-error-container'
+                : 'bg-primary text-on-primary hover:bg-on-primary-container'
+            }`}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function EmptyState({
+  icon,
+  title,
+  description,
+  action,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  description: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="bg-surface border border-outline-subtle rounded-lg p-7 flex flex-col items-center justify-center text-center gap-2.5">
+      <div className="w-11 h-11 rounded-full bg-primary-container text-primary flex items-center justify-center">
+        {icon}
+      </div>
+      <h3 className="font-headline text-headline-md text-on-surface">{title}</h3>
+      <p className="font-body text-body-md text-on-surface-muted max-w-md">{description}</p>
+      {action && <div className="mt-1.5">{action}</div>}
+    </div>
+  );
+}
+
+export function Pagination({
+  page,
+  totalPages,
+  totalItems,
+  onPageChange,
+}: {
+  page: number;
+  totalPages: number;
+  totalItems: number;
+  onPageChange: (p: number) => void;
+}) {
+  if (totalPages <= 1) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-outline-subtle">
+      <span className="font-body text-body-sm text-on-surface-muted">
+        Page <strong className="text-on-surface">{page}</strong> of{' '}
+        <strong className="text-on-surface">{totalPages}</strong> ({totalItems} records)
+      </span>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          disabled={page <= 1}
+          onClick={() => onPageChange(page - 1)}
+          className="inline-flex items-center gap-1 px-3 py-1 rounded-full border border-outline bg-surface font-label text-label-sm text-on-surface disabled:opacity-40 hover:bg-primary-container"
+        >
+          <ChevronLeft className="w-3.5 h-3.5" /> Prev
+        </button>
+        <button
+          type="button"
+          disabled={page >= totalPages}
+          onClick={() => onPageChange(page + 1)}
+          className="inline-flex items-center gap-1 px-3 py-1 rounded-full border border-outline bg-surface font-label text-label-sm text-on-surface disabled:opacity-40 hover:bg-primary-container"
+        >
+          Next <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export interface ToastItem {
+  id: string;
+  tone: 'success' | 'error' | 'info';
+  message: string;
+}
+
+export function ToastStack({
+  toasts,
+  onDismiss,
+}: {
+  toasts: ToastItem[];
+  onDismiss: (id: string) => void;
+}) {
+  if (toasts.length === 0) return null;
+  return (
+    <div className="fixed bottom-4 right-4 z-[70] flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+      {toasts.map((t) => {
+        const toneCls =
+          t.tone === 'success'
+            ? 'bg-success-container text-on-success-container border-success/30'
+            : t.tone === 'error'
+            ? 'bg-error-container text-on-error-container border-error/30'
+            : 'bg-primary-container text-on-primary-container border-primary/30';
+        const Icon = t.tone === 'success' ? CheckCircle2 : t.tone === 'error' ? AlertCircle : Info;
+        return (
+          <div
+            key={t.id}
+            className={`pointer-events-auto flex items-start gap-2.5 p-3 rounded-md border shadow-md font-body text-body-md ${toneCls}`}
+          >
+            <Icon className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="flex-1 text-body-sm font-bold">{t.message}</span>
+            <button
+              type="button"
+              onClick={() => onDismiss(t.id)}
+              aria-label="Dismiss notification"
+              className="opacity-70 hover:opacity-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function PdfPreviewModal({
+  open,
+  url,
+  fileName,
+  onClose,
+}: {
+  open: boolean;
+  url: string | null;
+  fileName: string;
+  onClose: () => void;
+}) {
+  if (!open || !url) return null;
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={fileName}
+      subtitle="Private Signed Review Document Preview"
+      maxWidth="max-w-4xl"
+    >
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center justify-between bg-surface-canvas border border-outline-subtle rounded-md px-3.5 py-2">
+          <div className="flex items-center gap-2 text-on-surface min-w-0">
+            <FileText className="w-4 h-4 text-primary shrink-0" />
+            <span className="font-mono text-mono-sm truncate">{fileName}</span>
+          </div>
+          <a
+            href={url}
+            download={fileName}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-primary text-on-primary font-label text-label-sm hover:bg-on-primary-container shrink-0"
+          >
+            <Download className="w-3.5 h-3.5" /> Download PDF
+          </a>
+        </div>
+        <div className="w-full h-[65vh] rounded-md border border-outline-subtle overflow-hidden bg-surface-canvas">
+          <iframe src={url} title={fileName} className="w-full h-full" />
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export const INPUT_CLS =
+  'w-full px-3 py-2 bg-surface border border-outline rounded-md font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:bg-surface-canvas disabled:text-on-surface-muted';
+
+export const BTN_PRIMARY =
+  'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-primary text-on-primary font-label text-label-sm sm:text-label-lg transition-colors duration-state-change hover:bg-on-primary-container disabled:opacity-50 whitespace-nowrap';
+
+export const BTN_SECONDARY =
+  'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-primary-container text-on-primary-container font-label text-label-sm sm:text-label-lg transition-colors duration-state-change hover:bg-outline-subtle disabled:opacity-50 whitespace-nowrap';
+
+export const BTN_OUTLINE =
+  'inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-full bg-surface border border-outline text-on-surface font-label text-label-sm transition-colors duration-state-change hover:bg-primary-container hover:text-primary disabled:opacity-50 whitespace-nowrap';
