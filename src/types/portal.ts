@@ -134,7 +134,7 @@ export interface Project {
   current_stage: number;
   progress_percent: number;
   status: string;
-  verification_status?: 'pending_verification' | 'verified' | 'rejected';
+  verification_status?: 'draft' | 'pending_verification' | 'verified' | 'rejected';
   verified_by?: string | null;
   verified_at?: string | null;
   reviewer_remarks?: string | null;

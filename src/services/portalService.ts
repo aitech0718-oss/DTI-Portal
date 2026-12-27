@@ -256,9 +256,17 @@ export async function fetchPortalDatabase(): Promise<PortalDatabase> {
 // ============================================================================
 // ENRICHMENT SELECTORS
 // ============================================================================
-export function getEnrichedTeams(db: PortalDatabase): EnrichedTeam[] {
+export function getEnrichedTeams(
+  db: PortalDatabase,
+  options?: { includeDrafts?: boolean }
+): EnrichedTeam[] {
+  const includeDrafts = Boolean(options?.includeDrafts);
   return db.teams.map((team) => {
-    const project = db.projects.find((p) => p.team_id === team.id) ?? null;
+    const rawProject = db.projects.find((p) => p.team_id === team.id) ?? null;
+    const project =
+      rawProject && !includeDrafts && rawProject.verification_status === 'draft'
+        ? null
+        : rawProject;
     const members = db.team_members
       .filter((m) => m.team_id === team.id && m.is_active)
       .map((membership) => {
@@ -402,7 +410,15 @@ export async function respondTeamInvite(inviteId: string, accept: boolean): Prom
 export async function createProject(
   _actor: AuthSession,
   teamId: string,
-  payload: { title: string; description: string; abstract: string; domain?: string; project_type?: string; theme?: string }
+  payload: {
+    title: string;
+    description: string;
+    abstract: string;
+    domain?: string;
+    project_type?: string;
+    theme?: string;
+    asDraft?: boolean;
+  }
 ): Promise<{ project_id: string; project_code: string }> {
   const { data, error } = await supabase.rpc('create_project_for_team', {
     p_team_id: teamId,
@@ -412,6 +428,7 @@ export async function createProject(
     p_domain: payload.domain?.trim() || 'General Innovation',
     p_project_type: payload.project_type?.trim() || 'Software',
     p_theme: payload.theme?.trim() || '',
+    p_as_draft: Boolean(payload.asDraft),
   });
   if (error) throw new Error(error.message);
   return data as { project_id: string; project_code: string };

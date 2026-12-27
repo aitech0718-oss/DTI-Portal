@@ -152,7 +152,11 @@ export function StudentPortal() {
 
   const myTeamData = useMemo(() => {
     if (!db || !myStudent) return null;
-    return getEnrichedTeams(db).find((t) => t.members.some((m) => m.student.id === myStudent.id)) ?? null;
+    return (
+      getEnrichedTeams(db, { includeDrafts: true }).find((t) =>
+        t.members.some((m) => m.student.id === myStudent.id)
+      ) ?? null
+    );
   }, [db, myStudent]);
 
   const myMembership = useMemo(() => {
@@ -338,9 +342,13 @@ export function StudentPortal() {
     }
   };
 
-  const handleCreateProject = async (e: React.FormEvent) => {
+  const handleCreateProject = async (e: React.FormEvent, asDraft = false) => {
     e.preventDefault();
     if (!myTeamData) return;
+    if (!projTitle.trim()) {
+      notify('Please enter a Project Title.', 'error');
+      return;
+    }
     setCreatingProject(true);
     try {
       const res = await createProject(session, myTeamData.team.id, {
@@ -350,13 +358,19 @@ export function StudentPortal() {
         domain: projDomain,
         project_type: projType,
         theme: projTheme,
+        asDraft,
       });
       setProjTitle('');
       setProjDesc('');
       setProjAbstract('');
       setProjTheme('');
       await refresh();
-      notify(`Project submitted for reviewer verification! Final Project ID: ${res.project_code}`, 'success');
+      notify(
+        asDraft
+          ? 'Project saved as draft. Submit for verification when ready!'
+          : `Project submitted for reviewer verification! Final Project ID: ${res.project_code}`,
+        'success'
+      );
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to create project.', 'error');
     } finally {
@@ -1077,7 +1091,9 @@ export function StudentPortal() {
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="flex flex-col gap-2 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone="success" mono>Final Project ID: {myTeamData.project.project_code}</Badge>
+                    {myTeamData.project.verification_status !== 'draft' && (
+                      <Badge tone="success" mono>Final Project ID: {myTeamData.project.project_code}</Badge>
+                    )}
                     {myTeamData.team.final_team_id && (
                       <Badge tone="primary" mono>Original Team ID: {myTeamData.team.final_team_id}</Badge>
                     )}
@@ -1090,6 +1106,8 @@ export function StudentPortal() {
                           ? 'success'
                           : myTeamData.project.verification_status === 'rejected'
                           ? 'error'
+                          : myTeamData.project.verification_status === 'draft'
+                          ? 'neutral'
                           : 'warning'
                       }
                     >
@@ -1097,6 +1115,8 @@ export function StudentPortal() {
                         ? 'Confirmed by Reviewer'
                         : myTeamData.project.verification_status === 'rejected'
                         ? 'Revision Requested'
+                        : myTeamData.project.verification_status === 'draft'
+                        ? 'Draft (Not Submitted)'
                         : 'Pending Reviewer Verification'}
                     </Badge>
                   </div>
@@ -1327,9 +1347,19 @@ export function StudentPortal() {
                 <span className="font-label text-[11px] uppercase text-on-surface-muted">Project Abstract *</span>
                 <textarea required rows={6} placeholder="Detailed overview, methodology, novelty, and SDG impact" value={projAbstract} onChange={(e) => setProjAbstract(e.target.value)} className={INPUT_CLS} />
               </label>
-              <button type="submit" disabled={creatingProject} className={`${BTN_PRIMARY} self-start`}>
-                <Send className="w-4 h-4" /> {creatingProject ? 'Submitting...' : 'Project Request for Verification'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button type="submit" disabled={creatingProject} className={BTN_PRIMARY}>
+                  <Send className="w-4 h-4" /> {creatingProject ? 'Submitting...' : 'Project Request for Verification'}
+                </button>
+                <button
+                  type="button"
+                  disabled={creatingProject}
+                  onClick={(e) => void handleCreateProject(e, true)}
+                  className={BTN_OUTLINE}
+                >
+                  <FileText className="w-4 h-4" /> Save as Draft
+                </button>
+              </div>
             </form>
           </Card>
         ) : (

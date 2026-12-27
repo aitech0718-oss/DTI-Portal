@@ -12,6 +12,7 @@ export function TeamProjectTimeline({
   project: Project | null;
   compact?: boolean;
 }) {
+  const isDraft = project?.verification_status === 'draft';
   const isVerified = project?.verification_status === 'verified';
   const isRejected = project?.verification_status === 'rejected';
 
@@ -31,15 +32,15 @@ export function TeamProjectTimeline({
       detail: team.final_team_id ? `Original ID: ${team.final_team_id}` : undefined,
     },
     {
-      label: 'Project Created',
+      label: isDraft ? 'Project Draft' : 'Project Created',
       time: project ? formatDateTime(project.created_at) : 'Pending',
       done: Boolean(project),
       icon: FolderPlus,
-      detail: project ? project.project_code : undefined,
+      detail: project ? (isDraft ? 'Draft Saved' : project.project_code) : undefined,
     },
     {
       label: isRejected ? 'Revision Requested' : 'Project Verified',
-      time: project?.verified_at ? formatDateTime(project.verified_at) : project ? 'Awaiting Reviewer' : 'Pending',
+      time: project?.verified_at ? formatDateTime(project.verified_at) : isDraft ? 'Not Submitted' : project ? 'Awaiting Reviewer' : 'Pending',
       done: isVerified,
       icon: isVerified ? CheckCircle2 : Clock,
       detail: isVerified ? 'Confirmed' : isRejected ? 'Rejected' : undefined,
