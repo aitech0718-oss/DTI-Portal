@@ -337,24 +337,54 @@ export function CoordinatorPortal() {
           />
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredTeams.map((t) => (
-              <Card key={t.team.id} className="p-4 flex flex-col justify-between gap-3">
-                <div className="flex flex-col gap-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+              <Card key={t.team.id} className="p-4 sm:p-5 flex flex-col justify-between gap-3.5 border border-outline-subtle shadow-[0_2px_10px_rgba(74,14,110,0.04)]">
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-outline-subtle">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Badge tone={t.project ? 'success' : 'warning'} mono>{t.project?.project_code ?? 'No Project ID'}</Badge>
-                      {t.team.final_team_id && <Badge tone="neutral" mono>{t.team.final_team_id}</Badge>}
+                      {t.team.final_team_id && <Badge tone="primary" mono>{t.team.final_team_id}</Badge>}
                     </div>
-                    <Badge tone={t.team.is_finalized ? 'success' : 'primary'}>{t.teamStatus}</Badge>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone={t.team.is_finalized ? 'success' : 'primary'}>{t.teamStatus}</Badge>
+                      {t.project && (
+                        <Badge
+                          tone={
+                            t.project.verification_status === 'verified'
+                              ? 'success'
+                              : t.project.verification_status === 'rejected'
+                              ? 'error'
+                              : 'warning'
+                          }
+                        >
+                          {t.project.verification_status === 'verified'
+                            ? 'Verified'
+                            : t.project.verification_status === 'rejected'
+                            ? 'Rejected'
+                            : 'Pending'}
+                        </Badge>
+                      )}
+                    </div>
                   </div>
-                  <h2 className="font-headline text-title-md text-on-surface">{t.team.team_name}</h2>
-                  <p className="font-body text-[12px] text-on-surface-muted">{t.project?.title ?? 'Project not created yet'}</p>
-                  <p className="font-body text-[12px] text-primary">Reviewer: {t.reviewer?.faculty_name ?? 'Unassigned'}</p>
-                  <p className="font-body text-[11px] text-on-surface-muted">
+                  <div className="flex flex-col gap-1">
+                    <h2 className="font-headline text-title-md text-on-surface">{t.team.team_name}</h2>
+                    <p className="font-label text-body-sm font-bold text-primary">{t.project?.title ?? 'Project not created yet'}</p>
+                    {t.project && (
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                        <Badge tone="neutral">{t.project.project_type || 'Software'}</Badge>
+                        {t.project.theme && <Badge tone="primary">{t.project.theme}</Badge>}
+                      </div>
+                    )}
+                    {t.project?.abstract && (
+                      <p className="font-body text-[12px] text-on-surface-muted line-clamp-2 mt-1 leading-relaxed">{t.project.abstract}</p>
+                    )}
+                  </div>
+                  <p className="font-label text-[12px] font-semibold text-primary">Reviewer: {t.reviewer?.faculty_name ?? 'Unassigned'}</p>
+                  <p className="font-body text-[11px] text-on-surface-muted leading-snug">
                     {t.members.map((m) => `${m.student.student_name} (${m.student.roll_number})`).join(', ')}
                   </p>
                   <TeamProjectTimeline team={t.team} project={t.project} compact />
                 </div>
-                <div className="pt-2 border-t border-outline-subtle flex justify-end">
+                <div className="pt-2.5 border-t border-outline-subtle flex justify-end">
                   <button type="button" onClick={() => setViewingTeam(t)} className="inline-flex items-center gap-1 font-label text-label-sm text-primary hover:underline">
                     <Eye className="w-3.5 h-3.5" /> View Details
                   </button>

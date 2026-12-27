@@ -228,6 +228,7 @@ export async function fetchPortalDatabase(): Promise<PortalDatabase> {
     'support_ticket_messages',
     'audit_logs',
     'portal_settings',
+    'project_verification_history',
   ];
 
   const results = await Promise.all(tables.map((t) => supabase.from(t).select('*')));
@@ -390,7 +391,7 @@ export async function respondTeamInvite(inviteId: string, accept: boolean): Prom
 export async function createProject(
   _actor: AuthSession,
   teamId: string,
-  payload: { title: string; description: string; abstract: string; domain?: string }
+  payload: { title: string; description: string; abstract: string; domain?: string; project_type?: string; theme?: string }
 ): Promise<{ project_id: string; project_code: string }> {
   const { data, error } = await supabase.rpc('create_project_for_team', {
     p_team_id: teamId,
@@ -398,15 +399,25 @@ export async function createProject(
     p_description: payload.description.trim(),
     p_abstract: payload.abstract.trim(),
     p_domain: payload.domain?.trim() || 'General Innovation',
+    p_project_type: payload.project_type?.trim() || 'Software',
+    p_theme: payload.theme?.trim() || '',
   });
   if (error) throw new Error(error.message);
   return data as { project_id: string; project_code: string };
 }
 
 export async function updateProjectDetails(
-  _actor: AuthSession,
+  actor: AuthSession,
   teamId: string,
-  payload: { title: string; description: string; abstract?: string; domain?: string; resubmit?: boolean }
+  payload: {
+    title: string;
+    description: string;
+    abstract?: string;
+    domain?: string;
+    project_type?: string;
+    theme?: string;
+    resubmit?: boolean;
+  }
 ): Promise<void> {
   const updates: Record<string, unknown> = {
     title: payload.title.trim(),
@@ -414,13 +425,37 @@ export async function updateProjectDetails(
   };
   if (payload.abstract !== undefined) updates.abstract = payload.abstract.trim();
   if (payload.domain !== undefined && payload.domain.trim()) updates.domain = payload.domain.trim();
+  if (payload.project_type !== undefined && payload.project_type.trim()) updates.project_type = payload.project_type.trim();
+  if (payload.theme !== undefined) updates.theme = payload.theme.trim();
   if (payload.resubmit) {
     updates.verification_status = 'pending_verification';
     updates.reviewer_remarks = '';
   }
 
-  const { error } = await supabase.from('projects').update(updates).eq('team_id', teamId);
+  const { data: updatedProj, error } = await supabase
+    .from('projects')
+    .update(updates)
+    .eq('team_id', teamId)
+    .select('*')
+    .single();
   if (error) throw new Error(error.message);
+
+  if (payload.resubmit && updatedProj) {
+    await supabase.from('project_verification_history').insert({
+      project_id: updatedProj.id,
+      team_id: teamId,
+      event_type: 'resubmitted',
+      actor_id: actor.auth_user_id,
+      actor_name: actor.user.full_name,
+      actor_role: actor.user.role,
+      project_title: updatedProj.title,
+      project_type: updatedProj.project_type ?? 'Software',
+      theme: updatedProj.theme ?? '',
+      domain: updatedProj.domain ?? '',
+      abstract: updatedProj.abstract ?? '',
+      remarks: 'Team leader requested project verification with updated details.',
+    });
+  }
 
   await logAuditEvent(
     'project.update',

@@ -129,6 +129,8 @@ export interface Project {
   description: string;
   abstract: string;
   domain: string;
+  project_type?: string;
+  theme?: string;
   current_stage: number;
   progress_percent: number;
   status: string;
@@ -138,6 +140,23 @@ export interface Project {
   reviewer_remarks?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface ProjectVerificationHistory {
+  id: string;
+  project_id: string;
+  team_id: string;
+  event_type: 'submitted' | 'resubmitted' | 'verified' | 'rejected';
+  actor_id: string | null;
+  actor_name: string;
+  actor_role: string;
+  project_title: string;
+  project_type: string;
+  theme: string;
+  domain: string;
+  abstract: string;
+  remarks: string;
+  created_at: string;
 }
 
 export interface ReviewStage {
@@ -353,6 +372,7 @@ export interface PortalDatabase {
   team_members: TeamMember[];
   team_invitations: TeamInvitation[];
   projects: Project[];
+  project_verification_history: ProjectVerificationHistory[];
   review_stages: ReviewStage[];
   evaluation_criteria: EvaluationCriterionRow[];
   review_schedules: ReviewSchedule[];

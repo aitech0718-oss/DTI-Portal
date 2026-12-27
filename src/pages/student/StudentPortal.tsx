@@ -21,6 +21,7 @@ import {
   Megaphone,
   PlusCircle,
   RefreshCw,
+  Send,
   ShieldCheck,
   Trash2,
   User,
@@ -50,7 +51,7 @@ import {
   ViewToggle,
 } from '../../components/ui/Primitives';
 import { usePortal } from '../../context/PortalContext';
-import { formatDate, getInitials } from '../../lib/exportUtils';
+import { formatDate, formatDateTime, getInitials } from '../../lib/exportUtils';
 import { getStageMaxMarks } from '../../lib/reviewCriteria';
 import {
   acknowledgeInstruction,
@@ -109,6 +110,8 @@ export function StudentPortal() {
   const [projDesc, setProjDesc] = useState('');
   const [projAbstract, setProjAbstract] = useState('');
   const [projDomain, setProjDomain] = useState('General Innovation');
+  const [projType, setProjType] = useState('Software');
+  const [projTheme, setProjTheme] = useState('');
   const [creatingProject, setCreatingProject] = useState(false);
 
   const [editProjectOpen, setEditProjectOpen] = useState(false);
@@ -116,6 +119,9 @@ export function StudentPortal() {
   const [editDesc, setEditDesc] = useState('');
   const [editAbstract, setEditAbstract] = useState('');
   const [editDomain, setEditDomain] = useState('');
+  const [editType, setEditType] = useState('Software');
+  const [editTheme, setEditTheme] = useState('');
+  const [editRequestVerify, setEditRequestVerify] = useState(false);
 
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [pendingReplace, setPendingReplace] = useState<{
@@ -342,12 +348,15 @@ export function StudentPortal() {
         description: projDesc,
         abstract: projAbstract,
         domain: projDomain,
+        project_type: projType,
+        theme: projTheme,
       });
       setProjTitle('');
       setProjDesc('');
       setProjAbstract('');
+      setProjTheme('');
       await refresh();
-      notify(`Project created! Final Project ID: ${res.project_code}`, 'success');
+      notify(`Project submitted for reviewer verification! Final Project ID: ${res.project_code}`, 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to create project.', 'error');
     } finally {
@@ -355,29 +364,40 @@ export function StudentPortal() {
     }
   };
 
-  const handleOpenEditProject = () => {
+  const handleOpenEditProject = (forceRequestVerify = false) => {
     if (!myTeamData?.project) return;
     setEditTitle(myTeamData.project.title);
     setEditDesc(myTeamData.project.description);
     setEditAbstract(myTeamData.project.abstract ?? '');
     setEditDomain(myTeamData.project.domain);
+    setEditType(myTeamData.project.project_type || 'Software');
+    setEditTheme(myTeamData.project.theme ?? '');
+    setEditRequestVerify(forceRequestVerify || myTeamData.project.verification_status === 'rejected');
     setEditProjectOpen(true);
   };
 
   const handleSaveProject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!myTeamData) return;
+    const isResubmit = editRequestVerify || myTeamData.project?.verification_status === 'rejected';
     try {
       await updateProjectDetails(session, myTeamData.team.id, {
         title: editTitle,
         description: editDesc,
         abstract: editAbstract,
         domain: editDomain,
-        resubmit: myTeamData.project?.verification_status === 'rejected',
+        project_type: editType,
+        theme: editTheme,
+        resubmit: isResubmit,
       });
       setEditProjectOpen(false);
       await refresh();
-      notify('Project details updated!', 'success');
+      notify(
+        isResubmit
+          ? 'Project verification request submitted to your assigned reviewer!'
+          : 'Project details updated!',
+        'success'
+      );
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Update failed.', 'error');
     }
@@ -1061,6 +1081,8 @@ export function StudentPortal() {
                     {myTeamData.team.final_team_id && (
                       <Badge tone="primary" mono>Original Team ID: {myTeamData.team.final_team_id}</Badge>
                     )}
+                    <Badge tone="neutral">{myTeamData.project.project_type || 'Software'}</Badge>
+                    {myTeamData.project.theme && <Badge tone="primary">{myTeamData.project.theme}</Badge>}
                     <Badge tone="primary">{myTeamData.project.domain || 'General Innovation'}</Badge>
                     <Badge
                       tone={
@@ -1091,9 +1113,21 @@ export function StudentPortal() {
                   )}
                 </div>
                 {myMembership?.is_leader ? (
-                  <button type="button" onClick={handleOpenEditProject} className={BTN_OUTLINE}>
-                    <Edit3 className="w-4 h-4" /> {myTeamData.project.verification_status === 'rejected' ? 'Edit & Resubmit' : 'Edit Project'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={() => handleOpenEditProject(false)} className={BTN_OUTLINE}>
+                      <Edit3 className="w-4 h-4" /> Edit Details
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditProject(true)}
+                      className={myTeamData.project.verification_status === 'rejected' ? BTN_PRIMARY : BTN_SECONDARY}
+                    >
+                      <Send className="w-4 h-4" />{' '}
+                      {myTeamData.project.verification_status === 'rejected'
+                        ? 'Submit New Idea for Verification'
+                        : 'Request Verification'}
+                    </button>
+                  </div>
                 ) : (
                   <Badge tone="neutral">View Only</Badge>
                 )}
@@ -1101,7 +1135,19 @@ export function StudentPortal() {
 
               <TeamProjectTimeline team={myTeamData.team} project={myTeamData.project} />
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-outline-subtle">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-3 border-t border-outline-subtle">
+                <div className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle">
+                  <p className="font-label text-[11px] uppercase text-on-surface-muted">Category</p>
+                  <p className="font-label text-body-sm font-bold text-primary mt-0.5 truncate">
+                    {myTeamData.project.project_type || 'Software'}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle">
+                  <p className="font-label text-[11px] uppercase text-on-surface-muted">Theme</p>
+                  <p className="font-label text-body-sm font-bold text-on-surface mt-0.5 truncate">
+                    {myTeamData.project.theme || '—'}
+                  </p>
+                </div>
                 <div className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle">
                   <p className="font-label text-[11px] uppercase text-on-surface-muted">Domain</p>
                   <p className="font-label text-body-sm font-bold text-on-surface mt-0.5 truncate">
@@ -1156,6 +1202,71 @@ export function StudentPortal() {
                 </div>
               </Card>
             </div>
+
+            {(() => {
+              const verHistory = (db.project_verification_history ?? [])
+                .filter((h) => h.project_id === myTeamData.project!.id)
+                .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+              return (
+                <Card className="p-5 flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-label text-[10px] uppercase tracking-wider text-primary">Verification Audit Trail</p>
+                      <h2 className="font-headline text-title-md text-on-surface">Accept &amp; Rejection History</h2>
+                    </div>
+                    <Badge tone="neutral">{verHistory.length} Event(s)</Badge>
+                  </div>
+                  {verHistory.length === 0 ? (
+                    <p className="font-body text-body-sm text-on-surface-muted">No verification events recorded yet.</p>
+                  ) : (
+                    <div className="flex flex-col gap-2.5">
+                      {verHistory.map((h) => {
+                        const tone =
+                          h.event_type === 'verified'
+                            ? 'success'
+                            : h.event_type === 'rejected'
+                            ? 'error'
+                            : h.event_type === 'resubmitted'
+                            ? 'primary'
+                            : 'warning';
+                        const label =
+                          h.event_type === 'verified'
+                            ? 'Accepted / Verified'
+                            : h.event_type === 'rejected'
+                            ? 'Rejected / Revision Requested'
+                            : h.event_type === 'resubmitted'
+                            ? 'Resubmitted Idea'
+                            : 'Submitted';
+                        return (
+                          <div key={h.id} className="p-3.5 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Badge tone={tone}>{label}</Badge>
+                                <span className="font-label text-body-sm font-bold text-on-surface">{h.actor_name}</span>
+                                <span className="font-label text-[11px] text-on-surface-muted uppercase">({h.actor_role})</span>
+                              </div>
+                              <span className="font-mono text-[11px] text-on-surface-muted tabular-nums">
+                                {formatDateTime(h.created_at)}
+                              </span>
+                            </div>
+                            <p className="font-body text-[12px] text-on-surface">
+                              <strong>Idea:</strong> {h.project_title}
+                              {h.project_type ? ` • ${h.project_type}` : ''}
+                              {h.theme ? ` • ${h.theme}` : ''}
+                            </p>
+                            {h.remarks && (
+                              <p className="font-body text-[12px] text-on-surface-muted">
+                                <strong>Remarks:</strong> {h.remarks}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </Card>
+              );
+            })()}
           </div>
         ) : myMembership?.is_leader && !myTeamData.team.is_finalized ? (
           <EmptyState
@@ -1180,14 +1291,30 @@ export function StudentPortal() {
               <p className="font-body text-body-sm text-on-surface-muted mt-0.5">A unique Final Project ID (e.g., DTI-2027-001) will be generated automatically.</p>
             </div>
             <form onSubmit={handleCreateProject} className="flex flex-col gap-3.5">
+              {creatingProject && <AppBrandLoader variant="verify" overlay />}
               <label className="flex flex-col gap-1">
                 <span className="font-label text-[11px] uppercase text-on-surface-muted">Project Title *</span>
                 <input required placeholder="Enter a clear, descriptive project title" value={projTitle} onChange={(e) => setProjTitle(e.target.value)} className={INPUT_CLS} />
               </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-[11px] uppercase text-on-surface-muted">Domain</span>
-                <input placeholder="e.g., IoT & Sustainability, Healthcare AI" value={projDomain} onChange={(e) => setProjDomain(e.target.value)} className={INPUT_CLS} />
-              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] uppercase text-on-surface-muted">Project Category *</span>
+                  <select value={projType} onChange={(e) => setProjType(e.target.value)} className={INPUT_CLS}>
+                    <option value="Software">Software</option>
+                    <option value="Hardware">Hardware</option>
+                    <option value="Software + Hardware (IoT)">Software + Hardware (IoT)</option>
+                    <option value="Design / Service Innovation">Design / Service Innovation</option>
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] uppercase text-on-surface-muted">Theme *</span>
+                  <input required placeholder="e.g., Smart Cities, MedTech, AI" value={projTheme} onChange={(e) => setProjTheme(e.target.value)} className={INPUT_CLS} />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] uppercase text-on-surface-muted">Domain</span>
+                  <input placeholder="e.g., IoT & Sustainability" value={projDomain} onChange={(e) => setProjDomain(e.target.value)} className={INPUT_CLS} />
+                </label>
+              </div>
               <label className="flex flex-col gap-1">
                 <span className="font-label text-[11px] uppercase text-on-surface-muted">Project Description *</span>
                 <textarea required rows={3} placeholder="Summarize the problem statement and solution approach" value={projDesc} onChange={(e) => setProjDesc(e.target.value)} className={INPUT_CLS} />
@@ -1539,15 +1666,64 @@ export function StudentPortal() {
       {activeView === 'profile' && <ProfilePage />}
       {activeView === 'support' && <SupportTicketsPage initialTicketId={focusedTicketId} />}
 
-      <Modal open={editProjectOpen} onClose={() => setEditProjectOpen(false)} title="Edit Project Details" subtitle={`Final Project ID: ${myTeamData?.project?.project_code ?? ''}`} maxWidth="max-w-2xl">
+      <Modal
+        open={editProjectOpen}
+        onClose={() => setEditProjectOpen(false)}
+        title={editRequestVerify ? 'Request Project Verification' : 'Edit Project Details'}
+        subtitle={`Final Project ID: ${myTeamData?.project?.project_code ?? ''}`}
+        maxWidth="max-w-2xl"
+      >
         <form onSubmit={handleSaveProject} className="flex flex-col gap-3">
-          <input required value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className={INPUT_CLS} placeholder="Project Title" />
-          <input value={editDomain} onChange={(e) => setEditDomain(e.target.value)} className={INPUT_CLS} placeholder="Domain" />
-          <textarea required rows={3} value={editDesc} onChange={(e) => setEditDesc(e.target.value)} className={INPUT_CLS} placeholder="Project Description" />
-          <textarea required rows={7} value={editAbstract} onChange={(e) => setEditAbstract(e.target.value)} className={INPUT_CLS} placeholder="Project Abstract" />
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-[11px] uppercase text-on-surface-muted">Project Title *</span>
+            <input required value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className={INPUT_CLS} placeholder="Project Title" />
+          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[11px] uppercase text-on-surface-muted">Project Category *</span>
+              <select value={editType} onChange={(e) => setEditType(e.target.value)} className={INPUT_CLS}>
+                <option value="Software">Software</option>
+                <option value="Hardware">Hardware</option>
+                <option value="Software + Hardware (IoT)">Software + Hardware (IoT)</option>
+                <option value="Design / Service Innovation">Design / Service Innovation</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[11px] uppercase text-on-surface-muted">Theme *</span>
+              <input required value={editTheme} onChange={(e) => setEditTheme(e.target.value)} className={INPUT_CLS} placeholder="e.g., Smart Cities, MedTech" />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[11px] uppercase text-on-surface-muted">Domain</span>
+              <input value={editDomain} onChange={(e) => setEditDomain(e.target.value)} className={INPUT_CLS} placeholder="Domain" />
+            </label>
+          </div>
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-[11px] uppercase text-on-surface-muted">Project Description *</span>
+            <textarea required rows={3} value={editDesc} onChange={(e) => setEditDesc(e.target.value)} className={INPUT_CLS} placeholder="Project Description" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-[11px] uppercase text-on-surface-muted">Project Abstract *</span>
+            <textarea required rows={6} value={editAbstract} onChange={(e) => setEditAbstract(e.target.value)} className={INPUT_CLS} placeholder="Project Abstract" />
+          </label>
+          <label className="flex items-center gap-2 p-2.5 rounded-lg bg-surface-canvas border border-outline-subtle cursor-pointer">
+            <input
+              type="checkbox"
+              checked={editRequestVerify || myTeamData?.project?.verification_status === 'rejected'}
+              disabled={myTeamData?.project?.verification_status === 'rejected'}
+              onChange={(e) => setEditRequestVerify(e.target.checked)}
+              className="rounded border-outline text-primary"
+            />
+            <span className="font-body text-[12px] text-on-surface">
+              Submit / Request Reviewer Verification for this project idea
+            </span>
+          </label>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setEditProjectOpen(false)} className={BTN_OUTLINE}>Cancel</button>
-            <button type="submit" className={BTN_PRIMARY}>Save Changes</button>
+            <button type="submit" className={BTN_PRIMARY}>
+              {editRequestVerify || myTeamData?.project?.verification_status === 'rejected'
+                ? 'Submit for Verification'
+                : 'Save Changes'}
+            </button>
           </div>
         </form>
       </Modal>

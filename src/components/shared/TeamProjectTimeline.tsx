@@ -51,7 +51,7 @@ export function TeamProjectTimeline({
       <p className="font-label text-[10px] uppercase tracking-wider text-primary mb-2.5">
         Team &amp; Project Timeline
       </p>
-      <div className={`grid ${compact ? 'grid-cols-2 gap-2.5' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3'}`}>
+      <div className={`grid ${compact ? 'grid-cols-2 gap-2' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3'}`}>
         {steps.map((st) => {
           const Icon = st.icon;
           return (
@@ -59,17 +59,17 @@ export function TeamProjectTimeline({
               key={st.label}
               className={`p-2.5 rounded-lg border ${
                 st.done
-                  ? 'bg-surface border-primary/20'
-                  : 'bg-surface/60 border-outline-subtle opacity-80'
+                  ? 'bg-white border-primary/25 shadow-[0_1px_4px_rgba(106,28,143,0.06)]'
+                  : 'bg-white/70 border-outline-subtle opacity-85'
               }`}
             >
               <div className="flex items-center gap-1.5">
                 <Icon className={`w-3.5 h-3.5 shrink-0 ${st.done ? 'text-primary' : 'text-on-surface-muted'}`} />
-                <span className="font-label text-[11px] font-bold text-on-surface truncate">{st.label}</span>
+                <span className="font-label text-[11px] font-bold text-on-surface leading-tight">{st.label}</span>
               </div>
-              <p className="font-mono text-[10px] text-on-surface-muted mt-1 tabular-nums">{st.time}</p>
+              <p className="font-mono text-[10px] text-on-surface-muted mt-1 tabular-nums leading-snug">{st.time}</p>
               {st.detail && (
-                <p className="font-mono text-[10px] text-primary font-semibold mt-0.5 truncate">{st.detail}</p>
+                <p className="font-mono text-[10px] text-primary font-semibold mt-0.5 break-words">{st.detail}</p>
               )}
             </div>
           );

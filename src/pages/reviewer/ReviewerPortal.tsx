@@ -969,72 +969,77 @@ export function ReviewerPortal() {
           ) : teamsViewMode === 'card' ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredAssigned.map((t) => (
-                <Card key={t.team.id} className="p-4 flex flex-col justify-between gap-3">
-                  <div className="flex flex-col gap-2">
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <Card key={t.team.id} className="p-4 sm:p-5 flex flex-col justify-between gap-3.5 border border-outline-subtle shadow-[0_2px_10px_rgba(74,14,110,0.04)]">
+                  <div className="flex flex-col gap-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-outline-subtle">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge tone="primary" mono>{t.project?.project_code ?? 'No Project ID'}</Badge>
-                        {t.team.final_team_id && <Badge tone="neutral" mono>{t.team.final_team_id}</Badge>}
+                        <Badge tone={t.project ? 'success' : 'warning'} mono>{t.project?.project_code ?? 'No Project ID'}</Badge>
+                        {t.team.final_team_id && <Badge tone="primary" mono>{t.team.final_team_id}</Badge>}
                       </div>
-                      {t.project ? (
-                        <Badge
-                          tone={
-                            t.project.verification_status === 'verified'
-                              ? 'success'
-                              : t.project.verification_status === 'rejected'
-                              ? 'error'
-                              : 'warning'
-                          }
-                        >
-                          {t.project.verification_status === 'verified'
-                            ? 'Project Confirmed'
-                            : t.project.verification_status === 'rejected'
-                            ? 'Revision Requested'
-                            : 'Pending Verification'}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={t.teamStatus === 'Finalized' ? 'success' : t.teamStatus === 'Ready to Finalize' ? 'primary' : 'warning'}>
+                          {t.teamStatus}
                         </Badge>
-                      ) : (
-                        <Badge tone="warning">{t.projectStatus}</Badge>
+                        {t.project && (
+                          <Badge
+                            tone={
+                              t.project.verification_status === 'verified'
+                                ? 'success'
+                                : t.project.verification_status === 'rejected'
+                                ? 'error'
+                                : 'warning'
+                            }
+                          >
+                            {t.project.verification_status === 'verified'
+                              ? 'Verified'
+                              : t.project.verification_status === 'rejected'
+                              ? 'Rejected'
+                              : 'Pending'}
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="font-headline text-title-md text-on-surface">{t.team.team_name}</h2>
+                        <span className="font-mono text-[11px] text-on-surface-muted">{t.members.length}/{t.team.max_capacity} Members</span>
+                      </div>
+                      <p className="font-label text-body-sm font-bold text-primary">
+                        {t.project?.title ?? 'Project Not Created Yet'}
+                      </p>
+                      {t.project && (
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                          <Badge tone="neutral">{t.project.project_type || 'Software'}</Badge>
+                          {t.project.theme && <Badge tone="primary">{t.project.theme}</Badge>}
+                          {t.project.domain && <Badge tone="neutral">{t.project.domain}</Badge>}
+                        </div>
+                      )}
+                      {t.project?.abstract && (
+                        <p className="font-body text-[12px] text-on-surface-muted line-clamp-2 mt-1 leading-relaxed">
+                          {t.project.abstract}
+                        </p>
                       )}
                     </div>
-                    <div>
-                      <p className="font-mono text-[11px] text-on-surface-muted">
-                        Team: {t.team.team_name}
-                      </p>
-                      <h2 className="font-headline text-title-md text-on-surface mt-0.5">
-                        {t.project?.title ?? 'Project Not Created Yet'}
-                      </h2>
-                    </div>
-                    <p className="font-body text-[12px] text-on-surface-muted">
+
+                    <p className="font-body text-[11px] text-on-surface-muted leading-snug">
                       {t.members.map((m) => `${m.student.student_name} (${m.student.roll_number})`).join(', ') || 'No active members'}
                     </p>
                     <TeamProjectTimeline team={t.team} project={t.project} compact />
                   </div>
                   <div className="pt-2.5 border-t border-outline-subtle flex flex-wrap items-center justify-between gap-2">
-                    <Badge tone={t.teamStatus === 'Finalized' ? 'success' : t.teamStatus === 'Ready to Finalize' ? 'primary' : 'warning'}>
-                      {t.members.length}/{t.team.max_capacity} • {t.teamStatus}
-                    </Badge>
                     <div className="flex items-center gap-2">
                       {t.project && t.project.verification_status !== 'verified' && (
                         <button
                           type="button"
-                          disabled={verifyingProjectId === t.project.id}
-                          onClick={async () => {
-                            setVerifyingProjectId(t.project!.id);
-                            try {
-                              await reviewProjectRequest(t.project!.id, 'verified', 'Project verified and confirmed.');
-                              await refresh();
-                              notify(`Confirmed project ${t.project!.project_code} for ${t.team.team_name}!`, 'success');
-                            } catch (err) {
-                              notify(err instanceof Error ? err.message : 'Verification failed.', 'error');
-                            } finally {
-                              setVerifyingProjectId(null);
-                            }
-                          }}
-                          className="px-3 py-1 rounded-full bg-success text-on-success font-label text-[11px]"
+                          onClick={() => setViewingTeam(t)}
+                          className="px-3 py-1 rounded-full bg-primary text-on-primary font-label text-[11px]"
                         >
-                          {verifyingProjectId === t.project.id ? 'Verifying...' : 'Verify Project'}
+                          Review &amp; Verify
                         </button>
                       )}
+                    </div>
+                    <div className="flex items-center gap-3">
                       <button type="button" onClick={() => setViewingTeam(t)} className="font-label text-label-sm text-primary hover:underline inline-flex items-center gap-1">
                         <Eye className="w-3.5 h-3.5" /> Details
                       </button>
@@ -3347,6 +3352,11 @@ export function ReviewerPortal() {
             <TeamProjectTimeline team={viewingTeam.team} project={viewingTeam.project} />
             {viewingTeam.project && (
               <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone="neutral">{viewingTeam.project.project_type || 'Software'}</Badge>
+                  {viewingTeam.project.theme && <Badge tone="primary">{viewingTeam.project.theme}</Badge>}
+                  {viewingTeam.project.domain && <Badge tone="neutral">{viewingTeam.project.domain}</Badge>}
+                </div>
                 <div>
                   <p className="font-label text-[11px] uppercase text-on-surface-muted">Description</p>
                   <p className="font-body text-body-sm text-on-surface mt-0.5">{viewingTeam.project.description}</p>
@@ -3356,6 +3366,7 @@ export function ReviewerPortal() {
                   <p className="font-body text-body-sm text-on-surface mt-1 whitespace-pre-wrap">{viewingTeam.project.abstract}</p>
                 </div>
                 <div className="p-3.5 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-2.5">
+                  {verifyingProjectId === viewingTeam.project.id && <AppBrandLoader variant="verify" overlay />}
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-label text-[11px] uppercase text-primary">Project Verification</span>
                     <Badge
@@ -3430,6 +3441,33 @@ export function ReviewerPortal() {
                     </>
                   )}
                 </div>
+                {(() => {
+                  const verHistory = (db.project_verification_history ?? [])
+                    .filter((h) => h.project_id === viewingTeam.project!.id)
+                    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+                  if (verHistory.length === 0) return null;
+                  return (
+                    <div className="p-3.5 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-2">
+                      <p className="font-label text-[11px] uppercase text-primary">Accept &amp; Rejection History ({verHistory.length})</p>
+                      <div className="flex flex-col gap-2 max-h-52 overflow-y-auto pr-1">
+                        {verHistory.map((h) => (
+                          <div key={h.id} className="p-2.5 rounded-lg bg-surface border border-outline-subtle flex flex-col gap-1">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <Badge tone={h.event_type === 'verified' ? 'success' : h.event_type === 'rejected' ? 'error' : 'primary'}>
+                                {h.event_type === 'verified' ? 'Accepted' : h.event_type === 'rejected' ? 'Rejected' : h.event_type === 'resubmitted' ? 'Resubmitted' : 'Submitted'}
+                              </Badge>
+                              <span className="font-mono text-[10px] text-on-surface-muted">{formatDateTime(h.created_at)}</span>
+                            </div>
+                            <p className="font-body text-[11px] text-on-surface">
+                              <strong>{h.actor_name}:</strong> {h.project_title}
+                            </p>
+                            {h.remarks && <p className="font-body text-[11px] text-on-surface-muted">{h.remarks}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
               </>
             )}
             <div className="flex flex-col gap-2">
