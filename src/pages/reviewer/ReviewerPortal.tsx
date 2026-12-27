@@ -31,6 +31,7 @@ import { PortalShell, type NavItem } from '../../components/layout/PortalShell';
 import { CriteriaScoreBreakdown, EvaluationCriteriaForm } from '../../components/shared/EvaluationCriteriaForm';
 import { TeamProjectTimeline } from '../../components/shared/TeamProjectTimeline';
 import { NotificationsPage, ProfilePage, SupportTicketsPage } from '../../components/shared/SharedPages';
+import { AppBrandLoader } from '../../components/shared/AppBrandLoader';
 import {
   Badge,
   BTN_OUTLINE,
@@ -56,6 +57,7 @@ import {
   exportToPDFWithLinks,
   formatDate,
   formatDateTime,
+  resolveSubmissionForExport,
 } from '../../lib/exportUtils';
 import { getCriteriaForStage } from '../../lib/reviewCriteria';
 import {
@@ -2819,21 +2821,30 @@ export function ReviewerPortal() {
           setExportingDocs('zip');
           try {
             const entries: Array<{ path: string; data: Uint8Array }> = [];
+            const missingReport: string[] = [];
+            const encoder = new TextEncoder();
+            let downloadedCount = 0;
             const revFolder = cleanSegment(myReviewer ? `${myReviewer.faculty_name} (${myReviewer.faculty_id})` : 'Reviewer');
             for (const sub of filteredStageSubs) {
               const tm = assignedTeams.find((t) => t.team.id === sub.team_id);
               const teamFolder = cleanSegment(tm?.project?.project_code ?? tm?.team.final_team_id ?? tm?.team.team_name ?? sub.team_id);
               const reviewFolder = cleanSegment(activeSubStage?.name ?? 'Review');
               const fileName = cleanSegment(sub.file_name);
-              const signedUrl = await getSubmissionExportUrl(sub.file_path);
-              const resp = await fetch(signedUrl);
-              if (!resp.ok) continue;
-              const buf = new Uint8Array(await resp.arrayBuffer());
-              entries.push({ path: `${revFolder}/${teamFolder}/${reviewFolder}/${fileName}`, data: buf });
+              const resolved = await resolveSubmissionForExport(sub.file_path, getSubmissionExportUrl, true);
+              if (resolved.available && resolved.bytes) {
+                entries.push({ path: `${revFolder}/${teamFolder}/${reviewFolder}/${fileName}`, data: resolved.bytes });
+                downloadedCount++;
+              } else {
+                const msg = `MISSING FILE: ${sub.file_name}\nTeam: ${teamFolder}\nReview: ${reviewFolder}\nReason: ${resolved.reason ?? 'Not found in storage'}\n`;
+                entries.push({ path: `${revFolder}/${teamFolder}/${reviewFolder}/MISSING_${fileName}.txt`, data: encoder.encode(msg) });
+                missingReport.push(`${revFolder}/${teamFolder}/${reviewFolder}/${fileName} — ${resolved.reason ?? 'Missing'}`);
+              }
             }
-            if (entries.length === 0) {
-              notify('Could not fetch any PDF files for ZIP.', 'error');
-              return;
+            if (missingReport.length > 0) {
+              entries.unshift({
+                path: 'MISSING_FILES_REPORT.txt',
+                data: encoder.encode(`Missing Files (${missingReport.length}):\n\n${missingReport.join('\n')}\n`),
+              });
             }
             const blob = createZipBlob(entries);
             const url = URL.createObjectURL(blob);
@@ -2844,7 +2855,12 @@ export function ReviewerPortal() {
             a.click();
             a.remove();
             URL.revokeObjectURL(url);
-            notify(`Downloaded ZIP with ${entries.length} PDF(s).`, 'success');
+            notify(
+              missingReport.length > 0
+                ? `Downloaded ZIP: ${downloadedCount} PDF(s), ${missingReport.length} missing file(s) marked.`
+                : `Downloaded ZIP with ${downloadedCount} PDF(s).`,
+              missingReport.length > 0 ? 'info' : 'success'
+            );
           } catch (err) {
             notify(err instanceof Error ? err.message : 'ZIP export failed.', 'error');
           } finally {
@@ -2870,19 +2886,21 @@ export function ReviewerPortal() {
               { header: 'Uploaded At', key: 'uploaded_at' },
             ];
             const exportRows: Array<Record<string, unknown> & { _links?: Record<string, string> }> = [];
+            let missingCount = 0;
             for (const sub of filteredStageSubs) {
               const tm = assignedTeams.find((t) => t.team.id === sub.team_id);
-              const signedUrl = await getSubmissionExportUrl(sub.file_path);
+              const resolved = await resolveSubmissionForExport(sub.file_path, getSubmissionExportUrl, false);
+              if (!resolved.available) missingCount++;
               exportRows.push({
                 reviewer: myReviewer ? `${myReviewer.faculty_name} (${myReviewer.faculty_id})` : 'Reviewer',
                 team_id: tm?.project?.project_code ?? tm?.team.final_team_id ?? '—',
                 team_name: tm?.team.team_name ?? '—',
                 stage: activeSubStage.name,
                 doc_type: sub.document_label,
-                file_name: sub.file_name,
-                status: sub.status.replace(/_/g, ' '),
+                file_name: resolved.available ? sub.file_name : `[MISSING] ${sub.file_name}`,
+                status: resolved.available ? sub.status.replace(/_/g, ' ') : 'MISSING',
                 uploaded_at: formatDateTime(sub.uploaded_at),
-                _links: { file_name: signedUrl },
+                _links: resolved.available && resolved.signedUrl ? { file_name: resolved.signedUrl } : undefined,
               });
             }
             if (format === 'excel') {
@@ -2891,12 +2909,17 @@ export function ReviewerPortal() {
               exportToPDFWithLinks(
                 `Uploaded_Files_${activeSubStage.name.replace(/\s+/g, '_')}`,
                 `Uploaded Files — ${activeSubStage.name}`,
-                `Reviewer: ${myReviewer?.faculty_name ?? session.user.full_name}`,
+                `Reviewer: ${myReviewer?.faculty_name ?? session.user.full_name}${missingCount > 0 ? ` • ${missingCount} Missing` : ''}`,
                 cols,
                 exportRows
               );
             }
-            notify(`Exported ${format.toUpperCase()} with clickable PDF links!`, 'success');
+            notify(
+              missingCount > 0
+                ? `Exported ${format.toUpperCase()} (${missingCount} missing file(s) marked as MISSING).`
+                : `Exported ${format.toUpperCase()} with clickable PDF links!`,
+              missingCount > 0 ? 'info' : 'success'
+            );
           } catch (err) {
             notify(err instanceof Error ? err.message : 'Export failed.', 'error');
           } finally {
@@ -2915,6 +2938,7 @@ export function ReviewerPortal() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" disabled={exportingDocs !== null} onClick={() => void handleDownloadZip()} className={BTN_PRIMARY}>
+                  {exportingDocs && <AppBrandLoader variant="export" overlay />}
                   <Download className="w-4 h-4" /> {exportingDocs === 'zip' ? 'Zipping...' : 'Download ZIP'}
                 </button>
                 <button type="button" disabled={exportingDocs !== null} onClick={() => void handleExportLinks('excel')} className={BTN_OUTLINE}>

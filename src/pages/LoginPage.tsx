@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
+import { AppBrandLoader } from '../components/shared/AppBrandLoader';
 import { validatePasswordStrength } from '../lib/exportUtils';
 import { supabase } from '../lib/supabase';
 import { requestPasswordReset, updateUserPassword } from '../services/portalService';
@@ -174,6 +175,7 @@ export function LoginPage({ forcePasswordChange = false }: LoginPageProps) {
               </div>
 
               <form onSubmit={handleLogin} className="flex flex-col gap-5" noValidate>
+                {submitting && <AppBrandLoader variant="auth" overlay />}
                 <label className="flex flex-col gap-1.5">
                   <span className="font-label text-[13px] font-bold text-on-surface">
                     Email or Roll Number / Faculty ID
@@ -284,6 +286,7 @@ export function LoginPage({ forcePasswordChange = false }: LoginPageProps) {
               </div>
 
               <form onSubmit={handlePasswordUpdate} className="flex flex-col gap-4">
+                {submitting && <AppBrandLoader variant="security" overlay />}
                 <label className="flex flex-col gap-1.5">
                   <span className="font-label text-[13px] font-bold text-on-surface">Current / Temporary Password</span>
                   <div className="relative flex items-center">

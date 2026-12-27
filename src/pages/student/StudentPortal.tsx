@@ -33,6 +33,7 @@ import { PortalShell, type NavItem } from '../../components/layout/PortalShell';
 import { CriteriaScoreBreakdown } from '../../components/shared/EvaluationCriteriaForm';
 import { TeamProjectTimeline } from '../../components/shared/TeamProjectTimeline';
 import { NotificationsPage, ProfilePage, SupportTicketsPage } from '../../components/shared/SharedPages';
+import { AppBrandLoader } from '../../components/shared/AppBrandLoader';
 import {
   Badge,
   BTN_OUTLINE,
@@ -1313,6 +1314,7 @@ export function StudentPortal() {
                             </>
                           ) : (
                             <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-primary text-on-primary font-label text-[11px] cursor-pointer hover:bg-on-primary-container transition-colors shrink-0">
+                              {uploadingKey === upKey && <AppBrandLoader variant="upload" overlay />}
                               <CloudUpload className="w-3.5 h-3.5" />
                               {uploadingKey === upKey ? 'Uploading...' : 'Upload PDF'}
                               <input type="file" accept="application/pdf" className="hidden" disabled={uploadingKey === upKey} onChange={(e) => { void handlePdfUpload(stage.id, stage.stage_number, docLabel, e.target.files?.[0]); e.target.value = ''; }} />

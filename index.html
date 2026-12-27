@@ -5,14 +5,40 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>REC Design Thinking and Innovation Portal (GE23627)</title>
     <link rel="icon" type="image/png" href="/rec-mini-logo.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#6A1C8F" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="DTI Portal" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&display=swap" rel="stylesheet" />
     <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap" rel="stylesheet" />
     <link href="https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@500;600&display=swap" rel="stylesheet" />
+    <style>
+      @keyframes dtiSpin { to { transform: rotate(360deg); } }
+      @keyframes dtiPulse { 0%, 100% { transform: scale(1); opacity: 0.85; } 50% { transform: scale(1.06); opacity: 1; } }
+      .dti-boot-screen { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: #F9F5FA; color: #211B23; font-family: Lato, sans-serif; }
+      .dti-boot-ring { position: relative; width: 96px; height: 96px; border-radius: 26px; padding: 4px; display: flex; align-items: center; justify-content: center; background: conic-gradient(from 0deg, #6A1C8F, #D69A16, #6A1C8F); animation: dtiSpin 2.4s linear infinite; box-shadow: 0 10px 28px rgba(106, 28, 143, 0.2); }
+      .dti-boot-inner { width: 100%; height: 100%; border-radius: 22px; background: #fff; display: flex; align-items: center; justify-content: center; overflow: hidden; animation: dtiSpin 2.4s linear infinite reverse; }
+      .dti-boot-inner img { width: 82%; height: 82%; object-fit: contain; animation: dtiPulse 1.8s ease-in-out infinite; }
+    </style>
   </head>
   <body class="bg-surface-canvas text-on-surface font-body antialiased">
-    <div id="root"></div>
+    <div id="root">
+      <div class="dti-boot-screen">
+        <div class="dti-boot-ring">
+          <div class="dti-boot-inner">
+            <img src="/dti-app-logo.jpg" alt="DTI Portal App Logo" />
+          </div>
+        </div>
+        <div style="text-align:center;">
+          <div style="font-family:Archivo,sans-serif;font-weight:700;font-size:15px;color:#4A0E6E;">REC DTI Portal (GE23627)</div>
+          <div style="font-size:12px;color:#5C555E;margin-top:4px;">Initializing workspace &amp; offline shell...</div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

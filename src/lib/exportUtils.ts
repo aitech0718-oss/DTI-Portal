@@ -328,6 +328,14 @@ export function exportToPDFWithLinks(
     columnStyles: {
       0: { cellWidth: 12, halign: 'center' },
     },
+    didParseCell: (data) => {
+      if (data.section !== 'body' || data.column.index === 0) return;
+      const val = String(data.cell.raw ?? '');
+      if (val === 'MISSING' || val.startsWith('[MISSING]')) {
+        data.cell.styles.textColor = [180, 35, 24];
+        data.cell.styles.fontStyle = 'bold';
+      }
+    },
     didDrawCell: (data) => {
       if (data.section !== 'body' || data.column.index === 0) return;
       const col = columns[data.column.index - 1];
@@ -371,6 +379,33 @@ function crc32(bytes: Uint8Array): number {
     c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
   }
   return (c ^ 0xffffffff) >>> 0;
+}
+
+export async function resolveSubmissionForExport(
+  filePath: string | null | undefined,
+  getSignedUrl: (path: string) => Promise<string>,
+  fetchBytes = false
+): Promise<{ available: boolean; signedUrl?: string; bytes?: Uint8Array; reason?: string }> {
+  if (!filePath || !filePath.trim()) {
+    return { available: false, reason: 'Empty file path' };
+  }
+  try {
+    const signedUrl = await getSignedUrl(filePath);
+    const resp = await fetch(signedUrl, { method: fetchBytes ? 'GET' : 'HEAD' });
+    if (!resp.ok) {
+      return { available: false, reason: `HTTP ${resp.status} (Missing in storage)` };
+    }
+    if (fetchBytes) {
+      const bytes = new Uint8Array(await resp.arrayBuffer());
+      return { available: true, signedUrl, bytes };
+    }
+    return { available: true, signedUrl };
+  } catch (err) {
+    return {
+      available: false,
+      reason: err instanceof Error ? err.message : 'File missing or unreachable',
+    };
+  }
 }
 
 export function createZipBlob(entries: Array<{ path: string; data: Uint8Array }>): Blob {

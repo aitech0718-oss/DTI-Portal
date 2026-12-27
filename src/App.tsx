@@ -1,6 +1,7 @@
 import React from 'react';
-import { AlertCircle, Loader2, RefreshCcw } from 'lucide-react';
+import { AlertCircle, RefreshCcw } from 'lucide-react';
 import { PortalProvider, usePortal } from './context/PortalContext';
+import { AppBrandLoader } from './components/shared/AppBrandLoader';
 import { LoginPage } from './pages/LoginPage';
 import { StudentPortal } from './pages/student/StudentPortal';
 import { ReviewerPortal } from './pages/reviewer/ReviewerPortal';
@@ -11,15 +12,7 @@ function PortalRouter() {
   const { session, db, loading, error, refresh } = usePortal();
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-surface-canvas flex flex-col items-center justify-center gap-4">
-        <img src="/rec-logo.png" alt="REC Logo" className="h-14 object-contain" />
-        <div className="flex items-center gap-2 text-primary font-label text-label-lg">
-          <Loader2 className="w-5 h-5 animate-spin" />
-          <span>Loading REC DTI Portal (GE23627)...</span>
-        </div>
-      </div>
-    );
+    return <AppBrandLoader variant="boot" fullscreen />;
   }
 
   if (!session) {
