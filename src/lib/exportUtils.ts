@@ -26,6 +26,27 @@ export function exportToExcel(
   XLSX.writeFile(wb, filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`);
 }
 
+let cachedLogoDataUrl: string | null = null;
+if (typeof window !== 'undefined') {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth || 240;
+      canvas.height = img.naturalHeight || 80;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(img, 0, 0);
+        cachedLogoDataUrl = canvas.toDataURL('image/png');
+      }
+    } catch {
+      // ignore canvas errors
+    }
+  };
+  img.src = '/rec-logo.png';
+}
+
 export function exportToPDF(
   filename: string,
   title: string,
@@ -33,47 +54,124 @@ export function exportToPDF(
   columns: ExportColumn[],
   rows: Record<string, unknown>[]
 ) {
-  const doc = new jsPDF({ orientation: columns.length > 6 ? 'landscape' : 'portrait' });
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 12;
+  const generatedAt = new Date().toLocaleString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
 
-  doc.setFillColor(106, 28, 143); // #6A1C8F REC primary purple
-  doc.rect(0, 0, doc.internal.pageSize.getWidth(), 22, 'F');
-
-  doc.setTextColor(255, 255, 255);
+  // 1. Institutional Header (White background + REC Logo + Purple Title + Gold Subtitle)
+  if (cachedLogoDataUrl) {
+    try {
+      doc.addImage(cachedLogoDataUrl, 'PNG', marginX, 7, 34, 11);
+    } catch {
+      // fallback if image fails
+    }
+  }
+  const textStartX = cachedLogoDataUrl ? marginX + 38 : marginX;
+  doc.setTextColor(74, 14, 110); // #4A0E6E
+  doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
-  doc.setFont('helvetica', 'bold');
-  doc.text('RAJALAKSHMI ENGINEERING COLLEGE', 14, 9);
-  doc.setFontSize(9);
-  doc.setFont('helvetica', 'normal');
-  doc.text('Design Thinking and Innovation (GE23627) • Academic Year 2026–2027', 14, 16);
+  doc.text('RAJALAKSHMI ENGINEERING COLLEGE', textStartX, 12);
 
-  doc.setTextColor(33, 27, 35);
-  doc.setFontSize(14);
+  doc.setTextColor(122, 92, 18); // #7A5C12 gold-brown
   doc.setFont('helvetica', 'bold');
-  doc.text(title, 14, 32);
+  doc.setFontSize(8.5);
+  doc.text(`DTI PORTAL (GE23627) — ${title.toUpperCase()}`, textStartX, 17);
 
-  doc.setTextColor(92, 85, 94);
-  doc.setFontSize(9);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`${subtitle} • Generated ${new Date().toLocaleString()}`, 14, 38);
+  // Dual Purple & Gold Accent Line
+  doc.setFillColor(106, 28, 143);
+  doc.rect(0, 21.5, pageWidth, 1.3, 'F');
+  doc.setFillColor(214, 154, 22);
+  doc.rect(0, 22.8, pageWidth, 0.7, 'F');
+
+  // 2. Two-Column Metadata Grid Box
+  autoTable(doc, {
+    startY: 27,
+    margin: { left: marginX, right: marginX },
+    theme: 'grid',
+    body: [
+      ['Report Title', title, 'Subject Code', 'GE23627 • Design Thinking & Innovation'],
+      ['Department', 'Information Technology', 'Academic Year', '2026–2027'],
+      ['Scope / Details', subtitle || 'All Authorized Records', 'Total Records', String(rows.length)],
+      ['Generated At', generatedAt, 'Portal', 'REC DTI Portal'],
+    ],
+    styles: {
+      fontSize: 8,
+      cellPadding: { top: 2.2, right: 3, bottom: 2.2, left: 3 },
+      lineColor: [217, 209, 219],
+      lineWidth: 0.25,
+      textColor: [33, 27, 35],
+    },
+    columnStyles: {
+      0: { fillColor: [251, 246, 252], fontStyle: 'bold', textColor: [106, 28, 143], cellWidth: 34 },
+      1: { fillColor: [255, 255, 255], cellWidth: (pageWidth - marginX * 2) / 2 - 34 },
+      2: { fillColor: [251, 246, 252], fontStyle: 'bold', textColor: [106, 28, 143], cellWidth: 34 },
+      3: { fillColor: [255, 255, 255], cellWidth: (pageWidth - marginX * 2) / 2 - 34 },
+    },
+  });
+
+  const afterMetaY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 55;
+
+  // 3. Soft Gold Summary Strip
+  doc.setFillColor(254, 246, 226); // #FEF6E2
+  doc.rect(marginX, afterMetaY + 3, pageWidth - marginX * 2, 7.5, 'F');
+  doc.setTextColor(107, 74, 0); // #6B4A00
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  const summaryText = `Total Records: ${rows.length}     •     Columns: ${columns.length}     •     ${subtitle || 'GE23627 Report'}`;
+  doc.text(summaryText, pageWidth / 2, afterMetaY + 8, { align: 'center' });
+
+  // 4. Main Data Table (with S.No column)
+  const headRow = ['S.No', ...columns.map((c) => c.header)];
+  const bodyRows =
+    rows.length > 0
+      ? rows.map((row, idx) => [String(idx + 1), ...columns.map((c) => String(row[c.key] ?? '—'))])
+      : [[{ content: 'No matching records found for selected filters.', colSpan: columns.length + 1, styles: { textColor: [92, 85, 94], fontStyle: 'italic' } }]];
 
   autoTable(doc, {
-    startY: 44,
-    head: [columns.map((c) => c.header)],
-    body: rows.map((row) => columns.map((c) => String(row[c.key] ?? '—'))),
+    startY: afterMetaY + 13.5,
+    margin: { left: marginX, right: marginX, bottom: 16 },
+    head: [headRow],
+    body: bodyRows as never,
     styles: {
-      fontSize: 8.5,
-      cellPadding: 3,
+      fontSize: 8,
+      cellPadding: { top: 2.5, right: 2.5, bottom: 2.5, left: 2.5 },
       textColor: [33, 27, 35],
+      lineColor: [236, 230, 238],
+      lineWidth: 0.2,
     },
     headStyles: {
       fillColor: [106, 28, 143],
       textColor: [255, 255, 255],
       fontStyle: 'bold',
+      fontSize: 8,
     },
     alternateRowStyles: {
       fillColor: [251, 246, 252],
     },
+    columnStyles: {
+      0: { cellWidth: 12, halign: 'center' },
+    },
   });
+
+  // 5. Page Footer on every page
+  const totalPages = doc.getNumberOfPages();
+  for (let i = 1; i <= totalPages; i++) {
+    doc.setPage(i);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(92, 85, 94);
+    doc.text(`REC DTI Portal (GE23627) • Generated ${generatedAt}`, marginX, pageHeight - 7);
+    doc.text(`Page ${i} of ${totalPages}`, pageWidth - marginX, pageHeight - 7, { align: 'right' });
+  }
 
   doc.save(filename.endsWith('.pdf') ? filename : `${filename}.pdf`);
 }
