@@ -51,6 +51,7 @@ import { exportToExcel, exportToPDF, formatDate, formatDateTime } from '../../li
 import { getCriteriaForStage } from '../../lib/reviewCriteria';
 import {
   bulkPublishStageMarks,
+  bulkUnpublishStageMarks,
   createInstruction,
   createTask,
   getBulkPublishSummary,
@@ -60,6 +61,7 @@ import {
   saveAttendance,
   saveCommonReviewSchedule,
   saveEvaluationMarks,
+  unpublishTeamMarks,
   updateStageRequiredFiles,
 } from '../../services/portalService';
 import type {
@@ -1542,6 +1544,36 @@ export function ReviewerPortal() {
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
+                            {selectedEvalRecord.status === 'draft' ? (
+                              <button
+                                type="button"
+                                disabled={savingEval}
+                                onClick={() => void handleSaveTeamMarks(true)}
+                                className={BTN_PRIMARY}
+                              >
+                                <Send className="w-4 h-4" /> Publish Marks
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={savingEval}
+                                onClick={async () => {
+                                  setSavingEval(true);
+                                  try {
+                                    await unpublishTeamMarks(selectedEvalTeam.team.id, selectedEvalStage.id);
+                                    await refresh();
+                                    notify(`Unpublished ${selectedEvalStage.name} marks for ${selectedEvalTeam.team.team_name}.`, 'info');
+                                  } catch (err) {
+                                    notify(err instanceof Error ? err.message : 'Failed to unpublish.', 'error');
+                                  } finally {
+                                    setSavingEval(false);
+                                  }
+                                }}
+                                className={BTN_SECONDARY}
+                              >
+                                Unpublish Marks
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setViewingEvalModal(true)}
@@ -1819,6 +1851,12 @@ export function ReviewerPortal() {
         };
 
         const isActiveStagePublished = Boolean(activeStage && publishedStages.some((s) => s.id === activeStage.id));
+        const hasAnyPublishedMarksInStage = Boolean(
+          activeStage &&
+            db.evaluations.some(
+              (e) => e.stage_id === activeStage.id && e.status === 'published' && assignedTeamIds.has(e.team_id)
+            )
+        );
 
         return (
           <div className="flex flex-col gap-4">
@@ -1831,13 +1869,35 @@ export function ReviewerPortal() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {isActiveStagePublished && activeStage && myReviewer && (
-                  <button
-                    type="button"
-                    onClick={() => setBulkSummary(getBulkPublishSummary(db, myReviewer.id, activeStage.id))}
-                    className={BTN_PRIMARY}
-                  >
-                    <Send className="w-4 h-4" /> Publish Marks
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setBulkSummary(getBulkPublishSummary(db, myReviewer.id, activeStage.id))}
+                      className={BTN_PRIMARY}
+                    >
+                      <Send className="w-4 h-4" /> Publish Marks
+                    </button>
+                    {hasAnyPublishedMarksInStage && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const res = await bulkUnpublishStageMarks(activeStage.id);
+                            await refresh();
+                            notify(
+                              `Unpublished ${activeStage.name} marks for ${res.unpublished_teams} team(s).`,
+                              'info'
+                            );
+                          } catch (err) {
+                            notify(err instanceof Error ? err.message : 'Failed to unpublish.', 'error');
+                          }
+                        }}
+                        className={BTN_SECONDARY}
+                      >
+                        Unpublish Marks
+                      </button>
+                    )}
+                  </>
                 )}
                 <button type="button" onClick={() => exportOverview('excel')} className={BTN_OUTLINE}>
                   <FileSpreadsheet className="w-4 h-4" /> Excel
@@ -2046,15 +2106,65 @@ export function ReviewerPortal() {
                 teamLabel: selectedAttTeam?.project?.project_code ?? selectedAttTeam?.team.team_name ?? '',
               }));
 
-        const savedForTarget = targetStudents.filter((t) =>
+        const saveableTargets = targetStudents.filter((t) => Boolean(t.teamId));
+        const savedForTarget = saveableTargets.filter((t) =>
           db.attendance.some((a) => a.stage_id === effectiveAttStageId && a.student_id === t.student.id)
         );
-        const isAlreadySaved = targetStudents.length > 0 && savedForTarget.length === targetStudents.length;
+        const isAlreadySaved = saveableTargets.length > 0 && savedForTarget.length === saveableTargets.length;
         const showMinimized = isAlreadySaved && !attEditing;
 
-        const presentCnt = targetStudents.filter((t) => (attDrafts[t.student.id]?.status ?? 'present') === 'present').length;
-        const absentCnt = targetStudents.filter((t) => attDrafts[t.student.id]?.status === 'absent').length;
-        const excusedCnt = targetStudents.filter((t) => attDrafts[t.student.id]?.status === 'excused').length;
+        const presentCnt = saveableTargets.filter((t) => (attDrafts[t.student.id]?.status ?? 'present') === 'present').length;
+        const absentCnt = saveableTargets.filter((t) => attDrafts[t.student.id]?.status === 'absent').length;
+        const excusedCnt = saveableTargets.filter((t) => attDrafts[t.student.id]?.status === 'excused').length;
+
+        const handleSaveAttendanceClick = async () => {
+          if (!isReviewDateToday) {
+            notify(`Attendance can only be entered on ${formatDate(effectiveAttDate)}.`, 'error');
+            return;
+          }
+          try {
+            if (attMode === 'team' && selectedAttTeam) {
+              await saveAttendance(session, {
+                teamId: selectedAttTeam.team.id,
+                stageId: effectiveAttStageId,
+                reviewDate: effectiveAttDate,
+                records: selectedAttTeam.members.map((m) => ({
+                  student_id: m.student.id,
+                  status: attDrafts[m.student.id]?.status ?? 'present',
+                  remarks: attDrafts[m.student.id]?.remarks ?? '',
+                })),
+              });
+            } else {
+              const byTeam = new Map<string, Array<{ student_id: string; status: AttendanceStatus; remarks?: string }>>();
+              saveableTargets.forEach((t) => {
+                const arr = byTeam.get(t.teamId) ?? [];
+                arr.push({
+                  student_id: t.student.id,
+                  status: attDrafts[t.student.id]?.status ?? 'present',
+                  remarks: attDrafts[t.student.id]?.remarks ?? '',
+                });
+                byTeam.set(t.teamId, arr);
+              });
+              if (byTeam.size === 0) {
+                notify('No students with teams found to save attendance.', 'error');
+                return;
+              }
+              for (const [tId, recs] of byTeam.entries()) {
+                await saveAttendance(session, {
+                  teamId: tId,
+                  stageId: effectiveAttStageId,
+                  reviewDate: effectiveAttDate,
+                  records: recs,
+                });
+              }
+            }
+            setAttEditing(false);
+            await refresh();
+            notify('Attendance saved successfully!', 'success');
+          } catch (err) {
+            notify(err instanceof Error ? err.message : 'Failed to save attendance.', 'error');
+          }
+        };
 
         return (
           <div className="flex flex-col gap-4">
@@ -2153,25 +2263,43 @@ export function ReviewerPortal() {
               </Card>
             ) : (
               <Card className="p-4 flex flex-col gap-3">
-                <div className={`p-3 rounded-md border flex flex-wrap items-center justify-between gap-2 ${
-                  isReviewDateToday
-                    ? 'bg-success-container/60 border-success/25 text-on-success-container'
-                    : 'bg-warning-container/60 border-warning/30 text-on-warning-container'
-                }`}>
-                  <div className="flex items-center gap-2 text-body-sm">
-                    <Calendar className="w-4 h-4 shrink-0" />
-                    <span>
-                      Scheduled Review Date: <strong>{formatDate(effectiveAttDate)}</strong>
-                      {!isReviewDateToday && ' — Attendance can only be marked on the scheduled review date.'}
-                    </span>
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className={`flex-1 min-w-0 p-3 rounded-md border flex flex-wrap items-center justify-between gap-2 ${
+                    isReviewDateToday
+                      ? 'bg-success-container/60 border-success/25 text-on-success-container'
+                      : 'bg-warning-container/60 border-warning/30 text-on-warning-container'
+                  }`}>
+                    <div className="flex items-center gap-2 text-body-sm">
+                      <Calendar className="w-4 h-4 shrink-0" />
+                      <span>
+                        Scheduled Review Date: <strong>{formatDate(effectiveAttDate)}</strong>
+                        {!isReviewDateToday && ' — Attendance can only be marked on the scheduled review date.'}
+                      </span>
+                    </div>
+                    <Badge tone={isReviewDateToday ? 'success' : 'warning'}>
+                      {isReviewDateToday ? 'Open Today' : 'Locked Until Review Date'}
+                    </Badge>
                   </div>
-                  <Badge tone={isReviewDateToday ? 'success' : 'warning'}>
-                    {isReviewDateToday ? 'Open Today' : 'Locked Until Review Date'}
-                  </Badge>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {isAlreadySaved && (
+                      <button type="button" onClick={() => setAttEditing(false)} className={BTN_OUTLINE}>
+                        Cancel
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={!isReviewDateToday || saveableTargets.length === 0}
+                      onClick={() => void handleSaveAttendanceClick()}
+                      className={BTN_PRIMARY}
+                    >
+                      Save Attendance
+                    </button>
+                  </div>
                 </div>
 
-                {targetStudents.map(({ student, teamLabel }) => {
+                {targetStudents.map(({ student, teamId, teamLabel }) => {
                   const cur = attDrafts[student.id] ?? { status: 'present' as AttendanceStatus, remarks: '' };
+                  const canMark = isReviewDateToday && Boolean(teamId);
                   return (
                     <div key={student.id} className="p-3.5 rounded-md bg-surface-canvas border border-outline-subtle flex flex-wrap items-center justify-between gap-3">
                       <div className="min-w-0">
@@ -2181,97 +2309,40 @@ export function ReviewerPortal() {
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                        <input
-                          type="text"
-                          disabled={!isReviewDateToday}
-                          value={cur.remarks}
-                          onChange={(e) => setAttDrafts((prev) => ({ ...prev, [student.id]: { ...cur, remarks: e.target.value } }))}
-                          placeholder="Remarks (optional)"
-                          className="px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-[12px] w-full sm:w-44 disabled:opacity-60"
-                        />
-                        {(['present', 'absent', 'excused'] as AttendanceStatus[]).map((st) => {
-                          const active = cur.status === st;
-                          const cls =
-                            st === 'present' ? 'bg-success text-on-success' : st === 'absent' ? 'bg-error text-on-error' : 'bg-warning text-on-warning';
-                          return (
-                            <button
-                              key={st}
-                              type="button"
-                              disabled={!isReviewDateToday}
-                              onClick={() => setAttDrafts((prev) => ({ ...prev, [student.id]: { ...cur, status: st } }))}
-                              className={`px-3 py-1 rounded-full font-label text-[11px] capitalize disabled:opacity-60 ${active ? cls : 'bg-surface border border-outline text-on-surface hover:bg-primary-container'}`}
-                            >
-                              {st}
-                            </button>
-                          );
-                        })}
+                        {!teamId ? (
+                          <Badge tone="neutral">No Team Yet</Badge>
+                        ) : (
+                          <>
+                            <input
+                              type="text"
+                              disabled={!canMark}
+                              value={cur.remarks}
+                              onChange={(e) => setAttDrafts((prev) => ({ ...prev, [student.id]: { ...cur, remarks: e.target.value } }))}
+                              placeholder="Remarks (optional)"
+                              className="px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-[12px] w-full sm:w-44 disabled:opacity-60"
+                            />
+                            {(['present', 'absent', 'excused'] as AttendanceStatus[]).map((st) => {
+                              const active = cur.status === st;
+                              const cls =
+                                st === 'present' ? 'bg-success text-on-success' : st === 'absent' ? 'bg-error text-on-error' : 'bg-warning text-on-warning';
+                              return (
+                                <button
+                                  key={st}
+                                  type="button"
+                                  disabled={!canMark}
+                                  onClick={() => setAttDrafts((prev) => ({ ...prev, [student.id]: { ...cur, status: st } }))}
+                                  className={`px-3 py-1 rounded-full font-label text-[11px] capitalize disabled:opacity-60 ${active ? cls : 'bg-surface border border-outline text-on-surface hover:bg-primary-container'}`}
+                                >
+                                  {st}
+                                </button>
+                              );
+                            })}
+                          </>
+                        )}
                       </div>
                     </div>
                   );
                 })}
-                <div className="flex justify-end gap-2 pt-1">
-                  {isAlreadySaved && (
-                    <button type="button" onClick={() => setAttEditing(false)} className={BTN_OUTLINE}>
-                      Cancel
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={!isReviewDateToday}
-                    onClick={async () => {
-                      if (!isReviewDateToday) {
-                        notify(`Attendance can only be entered on ${formatDate(effectiveAttDate)}.`, 'error');
-                        return;
-                      }
-                      try {
-                        if (attMode === 'team' && selectedAttTeam) {
-                          await saveAttendance(session, {
-                            teamId: selectedAttTeam.team.id,
-                            stageId: effectiveAttStageId,
-                            reviewDate: effectiveAttDate,
-                            records: selectedAttTeam.members.map((m) => ({
-                              student_id: m.student.id,
-                              status: attDrafts[m.student.id]?.status ?? 'present',
-                              remarks: attDrafts[m.student.id]?.remarks ?? '',
-                            })),
-                          });
-                        } else {
-                          const byTeam = new Map<string, Array<{ student_id: string; status: AttendanceStatus; remarks?: string }>>();
-                          targetStudents.forEach((t) => {
-                            if (!t.teamId) return;
-                            const arr = byTeam.get(t.teamId) ?? [];
-                            arr.push({
-                              student_id: t.student.id,
-                              status: attDrafts[t.student.id]?.status ?? 'present',
-                              remarks: attDrafts[t.student.id]?.remarks ?? '',
-                            });
-                            byTeam.set(t.teamId, arr);
-                          });
-                          if (byTeam.size === 0) {
-                            notify('Students must belong to a team before saving stage attendance.', 'error');
-                            return;
-                          }
-                          for (const [tId, recs] of byTeam.entries()) {
-                            await saveAttendance(session, {
-                              teamId: tId,
-                              stageId: effectiveAttStageId,
-                              reviewDate: effectiveAttDate,
-                              records: recs,
-                            });
-                          }
-                        }
-                        setAttEditing(false);
-                        await refresh();
-                        notify('Attendance saved successfully!', 'success');
-                      } catch (err) {
-                        notify(err instanceof Error ? err.message : 'Failed to save attendance.', 'error');
-                      }
-                    }}
-                    className={BTN_PRIMARY}
-                  >
-                    Save Attendance
-                  </button>
-                </div>
               </Card>
             )}
           </div>

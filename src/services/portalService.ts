@@ -8,6 +8,7 @@ import type {
   EnrichedStudent,
   EnrichedTeam,
   InvitableStudent,
+  PendingInviteDetail,
   PortalDatabase,
   PriorityLevel,
   Profile,
@@ -362,6 +363,12 @@ export async function getInvitableStudents(): Promise<InvitableStudent[]> {
   return (data as InvitableStudent[]) ?? [];
 }
 
+export async function getMyPendingInvites(): Promise<PendingInviteDetail[]> {
+  const { data, error } = await supabase.rpc('get_my_pending_invites');
+  if (error) throw new Error(error.message);
+  return (data as PendingInviteDetail[]) ?? [];
+}
+
 export async function sendTeamInvite(teamId: string, invitedStudentId: string): Promise<string> {
   const { data, error } = await supabase.rpc('send_team_invite', {
     p_team_id: teamId,
@@ -541,6 +548,30 @@ export async function bulkPublishStageMarks(
   const { data, error } = await supabase.rpc('bulk_publish_stage_marks', { p_stage_id: stageId });
   if (error) throw new Error(error.message);
   return data as { published_teams: number; published_students: number };
+}
+
+export async function unpublishTeamMarks(teamId: string, stageId: string): Promise<void> {
+  const { error: evErr } = await supabase
+    .from('evaluations')
+    .update({ status: 'draft', published_at: null })
+    .eq('team_id', teamId)
+    .eq('stage_id', stageId);
+  if (evErr) throw new Error(evErr.message);
+
+  const { error: mkErr } = await supabase
+    .from('evaluation_marks')
+    .update({ is_published: false })
+    .eq('team_id', teamId)
+    .eq('stage_id', stageId);
+  if (mkErr) throw new Error(mkErr.message);
+}
+
+export async function bulkUnpublishStageMarks(
+  stageId: string
+): Promise<{ unpublished_teams: number; unpublished_students: number }> {
+  const { data, error } = await supabase.rpc('bulk_unpublish_stage_marks', { p_stage_id: stageId });
+  if (error) throw new Error(error.message);
+  return data as { unpublished_teams: number; unpublished_students: number };
 }
 
 // ============================================================================

@@ -58,6 +58,7 @@ import {
   finalizeTeam,
   getEnrichedTeams,
   getInvitableStudents,
+  getMyPendingInvites,
   isFormationLocked,
   joinTeamByCode,
   replaceReviewPdf,
@@ -68,7 +69,7 @@ import {
   uploadReviewPdf,
   verifyTeamByCode,
 } from '../../services/portalService';
-import type { InvitableStudent, NotificationItem, Submission, TeamPreview } from '../../types/portal';
+import type { InvitableStudent, NotificationItem, PendingInviteDetail, Submission, TeamPreview } from '../../types/portal';
 
 const STUDENT_NAV: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', shortLabel: 'Dashboard', icon: LayoutGrid, keywords: ['home', 'overview'] },
@@ -129,6 +130,7 @@ export function StudentPortal() {
   const [finalizingTeam, setFinalizingTeam] = useState(false);
 
   const [invitableStudents, setInvitableStudents] = useState<InvitableStudent[]>([]);
+  const [myReceivedInvites, setMyReceivedInvites] = useState<PendingInviteDetail[]>([]);
   const [inviteSearch, setInviteSearch] = useState('');
   const [sendingInviteId, setSendingInviteId] = useState<string | null>(null);
   const [respondingInviteId, setRespondingInviteId] = useState<string | null>(null);
@@ -168,12 +170,23 @@ export function StudentPortal() {
     };
   }, [myStudent, myTeamData, myMembership?.is_leader]);
 
-  const myReceivedInvites = useMemo(() => {
-    if (!db || !myStudent) return [];
-    return (db.team_invitations ?? []).filter(
-      (inv) => inv.invited_student_id === myStudent.id && inv.status === 'pending'
-    );
-  }, [db, myStudent]);
+  useEffect(() => {
+    let active = true;
+    if (!myStudent || myTeamData) {
+      setMyReceivedInvites([]);
+      return;
+    }
+    void getMyPendingInvites()
+      .then((list) => {
+        if (active) setMyReceivedInvites(list);
+      })
+      .catch(() => {
+        if (active) setMyReceivedInvites([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [myStudent, myTeamData, db?.team_invitations]);
 
   const myTeamSentInvites = useMemo(() => {
     if (!db || !myTeamData) return [];
@@ -198,14 +211,15 @@ export function StudentPortal() {
         : null;
       const evaluation = myTeamData
         ? db.evaluations.find(
-            (e) => e.team_id === myTeamData.team.id && e.stage_id === stage.id && e.status === 'published'
+            (e) => e.team_id === myTeamData.team.id && e.stage_id === stage.id
           ) ?? null
         : null;
-      const myMark = evaluation
-        ? db.evaluation_marks.find(
-            (m) => m.evaluation_id === evaluation.id && m.student_id === myStudent.id && m.is_published
-          ) ?? null
-        : null;
+      const myMark =
+        evaluation && evaluation.status === 'published'
+          ? db.evaluation_marks.find(
+              (m) => m.evaluation_id === evaluation.id && m.student_id === myStudent.id && m.is_published
+            ) ?? null
+          : null;
       const submissions = myTeamData
         ? [...db.submissions]
             .filter((s) => s.team_id === myTeamData.team.id && s.stage_id === stage.id)
@@ -905,62 +919,58 @@ export function StudentPortal() {
                   <Badge tone="primary">{myReceivedInvites.length} Pending</Badge>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {myReceivedInvites.map((inv) => {
-                    const invTeam = db.teams.find((t) => t.id === inv.team_id);
-                    const inviter = db.students.find((s) => s.id === inv.invited_by_student_id);
-                    return (
-                      <div key={inv.id} className="p-3.5 rounded-xl bg-surface border border-outline-subtle flex flex-wrap items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="font-headline text-title-md text-on-surface truncate">
-                            {invTeam?.team_name ?? 'Team Invitation'}
-                          </p>
-                          <p className="font-body text-[12px] text-on-surface-muted">
-                            Invited by {inviter ? `${inviter.student_name} (${inviter.roll_number})` : 'Team Leader'}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            disabled={respondingInviteId === inv.id}
-                            onClick={async () => {
-                              setRespondingInviteId(inv.id);
-                              try {
-                                await respondTeamInvite(inv.id, true);
-                                await refresh();
-                                notify(`Joined team "${invTeam?.team_name ?? ''}"!`, 'success');
-                              } catch (err) {
-                                notify(err instanceof Error ? err.message : 'Unable to accept invite.', 'error');
-                              } finally {
-                                setRespondingInviteId(null);
-                              }
-                            }}
-                            className="px-3.5 py-1.5 rounded-full bg-success text-on-success font-label text-[11px]"
-                          >
-                            Accept
-                          </button>
-                          <button
-                            type="button"
-                            disabled={respondingInviteId === inv.id}
-                            onClick={async () => {
-                              setRespondingInviteId(inv.id);
-                              try {
-                                await respondTeamInvite(inv.id, false);
-                                await refresh();
-                                notify('Invitation declined.', 'info');
-                              } catch (err) {
-                                notify(err instanceof Error ? err.message : 'Unable to decline invite.', 'error');
-                              } finally {
-                                setRespondingInviteId(null);
-                              }
-                            }}
-                            className="px-3.5 py-1.5 rounded-full bg-error-container text-error font-label text-[11px]"
-                          >
-                            Reject
-                          </button>
-                        </div>
+                  {myReceivedInvites.map((inv) => (
+                    <div key={inv.id} className="p-3.5 rounded-xl bg-surface border border-outline-subtle flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-headline text-title-md text-on-surface truncate">
+                          {inv.team_name}
+                        </p>
+                        <p className="font-body text-[12px] text-on-surface-muted">
+                          Invited by <strong className="text-on-surface">{inv.invited_by_name}</strong> ({inv.invited_by_roll})
+                        </p>
                       </div>
-                    );
-                  })}
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={respondingInviteId === inv.id}
+                          onClick={async () => {
+                            setRespondingInviteId(inv.id);
+                            try {
+                              await respondTeamInvite(inv.id, true);
+                              await refresh();
+                              notify(`Joined team "${inv.team_name}"!`, 'success');
+                            } catch (err) {
+                              notify(err instanceof Error ? err.message : 'Unable to accept invite.', 'error');
+                            } finally {
+                              setRespondingInviteId(null);
+                            }
+                          }}
+                          className="px-3.5 py-1.5 rounded-full bg-success text-on-success font-label text-[11px]"
+                        >
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          disabled={respondingInviteId === inv.id}
+                          onClick={async () => {
+                            setRespondingInviteId(inv.id);
+                            try {
+                              await respondTeamInvite(inv.id, false);
+                              await refresh();
+                              notify('Invitation declined.', 'info');
+                            } catch (err) {
+                              notify(err instanceof Error ? err.message : 'Unable to decline invite.', 'error');
+                            } finally {
+                              setRespondingInviteId(null);
+                            }
+                          }}
+                          className="px-3.5 py-1.5 rounded-full bg-error-container text-error font-label text-[11px]"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </Card>
             )}
@@ -1183,7 +1193,7 @@ export function StudentPortal() {
             />
           ) : reviewsViewMode === 'card' ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {publishedStageRows.map(({ stage, schedule, myMark, submissions }) => (
+              {publishedStageRows.map(({ stage, schedule, evaluation, myMark, submissions }) => (
                 <Card key={stage.id} className="p-4 sm:p-5 flex flex-col gap-3">
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -1192,13 +1202,17 @@ export function StudentPortal() {
                         {schedule ? `${formatDate(schedule.scheduled_date)} • ${schedule.start_time} – ${schedule.end_time} • ${schedule.venue}` : 'Schedule not published yet'}
                       </p>
                     </div>
-                    <Badge tone={myMark ? 'success' : 'primary'}>{myMark ? 'Marks Published' : 'Published'}</Badge>
+                    <Badge tone={myMark ? 'success' : evaluation?.status === 'draft' ? 'warning' : 'primary'}>
+                      {myMark ? 'Marks Published' : evaluation?.status === 'draft' ? 'Marks Entered (Not Published)' : 'Published'}
+                    </Badge>
                   </div>
                   {myMark ? (
                     <CriteriaScoreBreakdown stage={stage} criteriaScores={myMark.criteria_scores} total={Number(myMark.marks_obtained)} maxMarks={Number(myMark.max_marks)} />
                   ) : (
                     <div className="flex items-center justify-between p-3 rounded-md bg-surface-canvas border border-outline-subtle">
-                      <span className="text-body-sm text-on-surface-muted">Maximum Marks</span>
+                      <span className="text-body-sm text-on-surface-muted">
+                        {evaluation?.status === 'draft' ? 'Marks entered by reviewer (awaiting publish)' : 'Maximum Marks'}
+                      </span>
                       <span className="font-mono text-mono-md">— / {getStageMaxMarks(stage)}</span>
                     </div>
                   )}
@@ -1217,18 +1231,53 @@ export function StudentPortal() {
                     const existing = submissions.find((s) => s.document_label === docLabel) ?? (docLabel === 'Review PDF' ? submissions[0] : undefined);
                     const upKey = `${stage.id}:${docLabel}`;
                     return (
-                      <div key={docLabel} className="pt-3 border-t border-outline-subtle flex flex-col gap-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <span className="font-label text-[11px] uppercase tracking-wide text-on-surface-muted">{docLabel}</span>
-                            {existing && (
-                              <p className="font-mono text-[12px] text-primary font-medium truncate mt-0.5">{existing.file_name}</p>
-                            )}
-                          </div>
+                      <div key={docLabel} className="pt-3 border-t border-outline-subtle flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-label text-[11px] uppercase tracking-wide text-on-surface-muted">{docLabel}</span>
+                          {existing && (
+                            <p className="font-mono text-[12px] text-primary font-medium truncate mt-0.5">{existing.file_name}</p>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
                           {existing ? (
-                            <Badge tone={existing.status === 'verified' ? 'success' : existing.status === 'resubmission_requested' ? 'error' : 'warning'}>
-                              {existing.status === 'pending_verification' ? 'Pending Verification' : existing.status.replace(/_/g, ' ')}
-                            </Badge>
+                            <>
+                              <Badge tone={existing.status === 'verified' ? 'success' : existing.status === 'resubmission_requested' ? 'error' : 'warning'}>
+                                {existing.status === 'pending_verification' ? 'Pending Verification' : existing.status.replace(/_/g, ' ')}
+                              </Badge>
+                              {existing.status !== 'verified' && (
+                                <>
+                                  <label className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-container text-primary font-label text-[11px] cursor-pointer hover:bg-primary hover:text-on-primary transition-colors">
+                                    <RefreshCw className="w-3.5 h-3.5" /> Replace / Change
+                                    <input
+                                      type="file"
+                                      accept="application/pdf"
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        const file = e.target.files?.[0];
+                                        if (file) {
+                                          setPendingReplace({ existing, stageId: stage.id, stageNumber: stage.stage_number, docLabel, file });
+                                        }
+                                        e.target.value = '';
+                                      }}
+                                    />
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPendingDelete(existing)}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-error-container text-error font-label text-[11px] hover:bg-error hover:text-on-error transition-colors"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" /> Delete
+                                  </button>
+                                </>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void openPdfPreview(existing.file_path, existing.file_name)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface border border-outline text-primary font-label text-[11px] hover:bg-primary-container transition-colors"
+                              >
+                                <Eye className="w-3.5 h-3.5" /> Preview
+                              </button>
+                            </>
                           ) : (
                             <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-primary text-on-primary font-label text-[11px] cursor-pointer hover:bg-on-primary-container transition-colors shrink-0">
                               <CloudUpload className="w-3.5 h-3.5" />
@@ -1237,44 +1286,6 @@ export function StudentPortal() {
                             </label>
                           )}
                         </div>
-
-                        {existing && (
-                          <div className="flex flex-wrap items-center justify-end gap-2">
-                            {existing.status !== 'verified' && (
-                              <>
-                                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary-container text-primary font-label text-[11px] cursor-pointer hover:bg-primary hover:text-on-primary transition-colors">
-                                  <RefreshCw className="w-3.5 h-3.5" /> Replace / Change
-                                  <input
-                                    type="file"
-                                    accept="application/pdf"
-                                    className="hidden"
-                                    onChange={(e) => {
-                                      const file = e.target.files?.[0];
-                                      if (file) {
-                                        setPendingReplace({ existing, stageId: stage.id, stageNumber: stage.stage_number, docLabel, file });
-                                      }
-                                      e.target.value = '';
-                                    }}
-                                  />
-                                </label>
-                                <button
-                                  type="button"
-                                  onClick={() => setPendingDelete(existing)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-error-container text-error font-label text-[11px] hover:bg-error hover:text-on-error transition-colors"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" /> Delete
-                                </button>
-                              </>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => void openPdfPreview(existing.file_path, existing.file_name)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-surface border border-outline text-primary font-label text-[11px] hover:bg-primary-container transition-colors"
-                            >
-                              <Eye className="w-3.5 h-3.5" /> Preview
-                            </button>
-                          </div>
-                        )}
                       </div>
                     );
                   })}

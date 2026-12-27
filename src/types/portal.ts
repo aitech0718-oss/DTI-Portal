@@ -110,6 +110,16 @@ export interface InvitableStudent {
   bucket: string;
 }
 
+export interface PendingInviteDetail {
+  id: string;
+  team_id: string;
+  team_name: string;
+  invited_by_student_id: string;
+  invited_by_name: string;
+  invited_by_roll: string;
+  created_at: string;
+}
+
 export interface Project {
   id: string;
   team_id: string;

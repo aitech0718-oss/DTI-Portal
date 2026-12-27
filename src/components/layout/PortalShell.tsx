@@ -177,10 +177,10 @@ export function PortalShell({
   };
 
   return (
-    <div className="min-h-screen flex bg-surface-canvas text-on-surface">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-surface-canvas text-on-surface">
       {/* Desktop Fixed Sidebar (~285px matching Stitch) */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 bg-surface border-r border-outline-subtle h-screen sticky top-0 transition-all duration-surface-enter ${
+        className={`hidden lg:flex flex-col shrink-0 bg-surface border-r border-outline-subtle h-screen transition-all duration-surface-enter ${
           collapsed ? 'w-[84px]' : 'w-[285px]'
         }`}
       >
@@ -198,7 +198,7 @@ export function PortalShell({
       )}
 
       {/* Right Workspace Shell */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 flex flex-col lg:h-screen lg:overflow-y-auto">
         <header className="h-16 bg-surface border-b border-outline-subtle px-3.5 lg:px-6 flex items-center justify-between gap-2.5 sticky top-0 z-20">
           <div className="flex items-center gap-2.5 flex-1 max-w-md min-w-0">
             <button
