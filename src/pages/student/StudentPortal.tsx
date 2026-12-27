@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Bell,
@@ -57,15 +57,18 @@ import {
   deleteSubmission,
   finalizeTeam,
   getEnrichedTeams,
+  getInvitableStudents,
   isFormationLocked,
   joinTeamByCode,
   replaceReviewPdf,
+  respondTeamInvite,
+  sendTeamInvite,
   updateProjectDetails,
   updateTaskStatus,
   uploadReviewPdf,
   verifyTeamByCode,
 } from '../../services/portalService';
-import type { NotificationItem, Submission, TeamPreview } from '../../types/portal';
+import type { InvitableStudent, NotificationItem, Submission, TeamPreview } from '../../types/portal';
 
 const STUDENT_NAV: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', shortLabel: 'Dashboard', icon: LayoutGrid, keywords: ['home', 'overview'] },
@@ -125,6 +128,11 @@ export function StudentPortal() {
   const [confirmFinalizeOpen, setConfirmFinalizeOpen] = useState(false);
   const [finalizingTeam, setFinalizingTeam] = useState(false);
 
+  const [invitableStudents, setInvitableStudents] = useState<InvitableStudent[]>([]);
+  const [inviteSearch, setInviteSearch] = useState('');
+  const [sendingInviteId, setSendingInviteId] = useState<string | null>(null);
+  const [respondingInviteId, setRespondingInviteId] = useState<string | null>(null);
+
   const myStudent = session?.student ?? null;
 
   const assignedReviewer = useMemo(() => {
@@ -141,6 +149,38 @@ export function StudentPortal() {
     if (!myTeamData || !myStudent) return null;
     return myTeamData.members.find((m) => m.student.id === myStudent.id)?.membership ?? null;
   }, [myTeamData, myStudent]);
+
+  useEffect(() => {
+    let active = true;
+    if (!myStudent || !myTeamData || !myMembership?.is_leader || myTeamData.team.is_finalized) {
+      setInvitableStudents([]);
+      return;
+    }
+    void getInvitableStudents()
+      .then((list) => {
+        if (active) setInvitableStudents(list);
+      })
+      .catch(() => {
+        if (active) setInvitableStudents([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [myStudent, myTeamData, myMembership?.is_leader]);
+
+  const myReceivedInvites = useMemo(() => {
+    if (!db || !myStudent) return [];
+    return (db.team_invitations ?? []).filter(
+      (inv) => inv.invited_student_id === myStudent.id && inv.status === 'pending'
+    );
+  }, [db, myStudent]);
+
+  const myTeamSentInvites = useMemo(() => {
+    if (!db || !myTeamData) return [];
+    return (db.team_invitations ?? []).filter(
+      (inv) => inv.team_id === myTeamData.team.id && inv.status === 'pending'
+    );
+  }, [db, myTeamData]);
 
   const stages = useMemo(() => {
     if (!db) return [];
@@ -772,15 +812,158 @@ export function StudentPortal() {
                 </Card>
               </div>
             </div>
+
+            {/* Invite Teammate (Strict Rule: Same Assigned Reviewer Only) */}
+            {myMembership?.is_leader && !myTeamData.team.is_finalized && myTeamData.members.length < myTeamData.team.max_capacity && (
+              <Card className="p-5 flex flex-col gap-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-headline text-title-md text-on-surface">Invite Teammate</h2>
+                    <p className="font-body text-[12px] text-on-surface-muted mt-0.5">
+                      Strict rule: you can only invite ungrouped students assigned to your faculty/reviewer
+                      {assignedReviewer ? ` (${assignedReviewer.faculty_name})` : ''}.
+                    </p>
+                  </div>
+                  <Badge tone="primary">{invitableStudents.length} Eligible</Badge>
+                </div>
+                <input
+                  type="search"
+                  value={inviteSearch}
+                  onChange={(e) => setInviteSearch(e.target.value)}
+                  placeholder="Search eligible student by name or roll number..."
+                  className={INPUT_CLS}
+                />
+                {invitableStudents.length === 0 ? (
+                  <p className="font-body text-body-sm text-on-surface-muted">
+                    No ungrouped students available under your assigned reviewer right now.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-72 overflow-y-auto pr-1">
+                    {invitableStudents
+                      .filter((st) => {
+                        const q = inviteSearch.trim().toLowerCase();
+                        return (
+                          !q ||
+                          st.student_name.toLowerCase().includes(q) ||
+                          st.roll_number.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((st) => {
+                        const alreadyInvited = myTeamSentInvites.some((i) => i.invited_student_id === st.id);
+                        return (
+                          <div
+                            key={st.id}
+                            className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-label text-body-sm font-bold text-on-surface truncate">{st.student_name}</p>
+                              <p className="font-mono text-[11px] text-primary">{st.roll_number}</p>
+                            </div>
+                            {alreadyInvited ? (
+                              <Badge tone="warning">Invited</Badge>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={sendingInviteId === st.id}
+                                onClick={async () => {
+                                  setSendingInviteId(st.id);
+                                  try {
+                                    await sendTeamInvite(myTeamData.team.id, st.id);
+                                    await refresh();
+                                    notify(`Invitation sent to ${st.student_name}!`, 'success');
+                                  } catch (err) {
+                                    notify(err instanceof Error ? err.message : 'Unable to send invite.', 'error');
+                                  } finally {
+                                    setSendingInviteId(null);
+                                  }
+                                }}
+                                className="px-3 py-1 rounded-full bg-primary text-on-primary font-label text-[11px] hover:bg-on-primary-container shrink-0"
+                              >
+                                {sendingInviteId === st.id ? 'Sending...' : 'Invite'}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
+              </Card>
+            )}
           </div>
         ) : (
           <div className="flex flex-col gap-4">
             <SectionHeader
               eyebrow="Team Formation • GE23627"
               title="Create or Join a Team"
-              subtitle="Step 1: Create your team using only a Team Name, or join an existing team using its Team ID. Step 2: Finalize your team to unlock Project Creation."
+              subtitle="Step 1: Create your team using only a Team Name, join via Team ID, or accept an invitation. Step 2: Finalize your team to unlock Project Creation."
               actions={formationLocked ? <Badge tone="warning">Formation Locked</Badge> : <Badge tone="success">Open</Badge>}
             />
+            {myReceivedInvites.length > 0 && (
+              <Card className="p-4 sm:p-5 flex flex-col gap-3 border-primary/30 bg-primary-container/20">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-headline text-title-md text-on-surface">Pending Team Invitations</h2>
+                  <Badge tone="primary">{myReceivedInvites.length} Pending</Badge>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {myReceivedInvites.map((inv) => {
+                    const invTeam = db.teams.find((t) => t.id === inv.team_id);
+                    const inviter = db.students.find((s) => s.id === inv.invited_by_student_id);
+                    return (
+                      <div key={inv.id} className="p-3.5 rounded-xl bg-surface border border-outline-subtle flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-headline text-title-md text-on-surface truncate">
+                            {invTeam?.team_name ?? 'Team Invitation'}
+                          </p>
+                          <p className="font-body text-[12px] text-on-surface-muted">
+                            Invited by {inviter ? `${inviter.student_name} (${inviter.roll_number})` : 'Team Leader'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={respondingInviteId === inv.id}
+                            onClick={async () => {
+                              setRespondingInviteId(inv.id);
+                              try {
+                                await respondTeamInvite(inv.id, true);
+                                await refresh();
+                                notify(`Joined team "${invTeam?.team_name ?? ''}"!`, 'success');
+                              } catch (err) {
+                                notify(err instanceof Error ? err.message : 'Unable to accept invite.', 'error');
+                              } finally {
+                                setRespondingInviteId(null);
+                              }
+                            }}
+                            className="px-3.5 py-1.5 rounded-full bg-success text-on-success font-label text-[11px]"
+                          >
+                            Accept
+                          </button>
+                          <button
+                            type="button"
+                            disabled={respondingInviteId === inv.id}
+                            onClick={async () => {
+                              setRespondingInviteId(inv.id);
+                              try {
+                                await respondTeamInvite(inv.id, false);
+                                await refresh();
+                                notify('Invitation declined.', 'info');
+                              } catch (err) {
+                                notify(err instanceof Error ? err.message : 'Unable to decline invite.', 'error');
+                              } finally {
+                                setRespondingInviteId(null);
+                              }
+                            }}
+                            className="px-3.5 py-1.5 rounded-full bg-error-container text-error font-label text-[11px]"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </Card>
+            )}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <Card className="p-5 flex flex-col gap-4">
                 <div>
@@ -1021,7 +1204,16 @@ export function StudentPortal() {
                   )}
                   {myMark?.feedback && <p className="text-body-sm text-on-surface-muted"><strong className="text-on-surface">Feedback:</strong> {myMark.feedback}</p>}
 
-                  {myTeamData && (stage.required_files ?? ['Review PDF']).map((docLabel) => {
+                  {myTeamData && (!myTeamData.team.is_finalized || !myTeamData.project) && (
+                    <div className="pt-3 border-t border-outline-subtle flex items-center justify-between gap-2">
+                      <span className="font-body text-[12px] text-on-warning-container">
+                        Finalize your team &amp; create your project to unlock PDF uploads.
+                      </span>
+                      <Badge tone="warning">Upload Locked</Badge>
+                    </div>
+                  )}
+
+                  {myTeamData && myTeamData.team.is_finalized && myTeamData.project && (stage.required_files ?? ['Review PDF']).map((docLabel) => {
                     const existing = submissions.find((s) => s.document_label === docLabel) ?? (docLabel === 'Review PDF' ? submissions[0] : undefined);
                     const upKey = `${stage.id}:${docLabel}`;
                     return (

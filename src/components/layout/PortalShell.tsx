@@ -313,7 +313,7 @@ export function PortalShell({
           </div>
         )}
 
-        <main className="flex-1 p-3.5 sm:p-5 pb-20 lg:pb-5 flex flex-col gap-4 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 min-w-0 overflow-x-hidden p-3 sm:p-5 pb-20 lg:pb-5 flex flex-col gap-4 max-w-[1440px] w-full mx-auto">
           {children}
         </main>
 

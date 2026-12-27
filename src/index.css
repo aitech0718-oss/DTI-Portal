@@ -5,7 +5,7 @@
 @layer base {
   html,
   body {
-    @apply bg-surface-canvas text-on-surface font-body;
+    @apply bg-surface-canvas text-on-surface font-body overflow-x-hidden;
   }
 
   * {

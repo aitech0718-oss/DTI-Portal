@@ -91,6 +91,25 @@ export interface TeamMember {
   left_at?: string | null;
 }
 
+export interface TeamInvitation {
+  id: string;
+  team_id: string;
+  invited_student_id: string;
+  invited_by_student_id: string;
+  status: 'pending' | 'accepted' | 'rejected' | 'cancelled';
+  created_at: string;
+  responded_at: string | null;
+}
+
+export interface InvitableStudent {
+  id: string;
+  student_name: string;
+  roll_number: string;
+  email: string;
+  section: string;
+  bucket: string;
+}
+
 export interface Project {
   id: string;
   team_id: string;
@@ -317,6 +336,7 @@ export interface PortalDatabase {
   students: Student[];
   teams: Team[];
   team_members: TeamMember[];
+  team_invitations: TeamInvitation[];
   projects: Project[];
   review_stages: ReviewStage[];
   evaluation_criteria: EvaluationCriterionRow[];

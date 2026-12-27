@@ -142,7 +142,7 @@ export function CoordinatorPortal() {
 
   return (
     <PortalShell
-      workspaceLabel="Coordinator Workspace (Read-Only)"
+      workspaceLabel="Coordinator Workspace"
       navItems={COORDINATOR_NAV}
       mobileBottomNavIds={['dashboard', 'students', 'marks-overview', 'attendance']}
       activeView={activeView}
@@ -154,7 +154,7 @@ export function CoordinatorPortal() {
           <Card className="p-5 flex flex-wrap items-center justify-between gap-4">
             <div>
               <p className="font-label text-[11px] uppercase tracking-[0.06em] text-primary">
-                Coordinator Workspace • Read-Only • GE23627 • 2026–2027
+                Coordinator Workspace • GE23627 • 2026–2027
               </p>
               <h1 className="font-headline text-display-md-mobile sm:text-display-md text-on-surface mt-0.5">
                 Welcome, {session.user.full_name}
@@ -163,7 +163,7 @@ export function CoordinatorPortal() {
                 Monitor all students, team formation, reviewer schedules, marks, attendance, and uploaded files across all reviewers.
               </p>
             </div>
-            <Badge tone="primary">Read-Only Oversight</Badge>
+            <Badge tone="primary">Program Coordinator</Badge>
           </Card>
 
           <div className="grid grid-cols-2 xl:grid-cols-4 gap-3.5">
@@ -232,9 +232,9 @@ export function CoordinatorPortal() {
       {activeView === 'students' && (
         <div className="flex flex-col gap-4">
           <SectionHeader
-            eyebrow="All Reviewers • Read-Only"
+            eyebrow="All Reviewers"
             title={`All Students (${filteredStudents.length})`}
-            subtitle="Inspect every student's mapped reviewer, team formation status, and Final Project ID."
+            subtitle="Inspect every student's mapped reviewer and team formation status."
             actions={
               <>
                 <div className="relative w-full sm:w-60">
@@ -268,7 +268,6 @@ export function CoordinatorPortal() {
                   <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Student</th>
                   <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Reviewer</th>
                   <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Team Formation</th>
-                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Project ID</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-subtle">
@@ -290,7 +289,6 @@ export function CoordinatorPortal() {
                         <Badge tone="neutral">No Team</Badge>
                       )}
                     </td>
-                    <td className="px-4 py-2.5 font-mono text-[11px] text-primary">{s.project?.project_code ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -306,11 +304,11 @@ export function CoordinatorPortal() {
       {activeView === 'teams' && (
         <div className="flex flex-col gap-4">
           <SectionHeader
-            eyebrow="Team Formation & Projects • Read-Only"
+            eyebrow="Team Formation & Projects"
             title={`Teams & Projects (${filteredTeams.length})`}
             actions={
               <>
-                <input type="search" value={teamSearch} onChange={(e) => setTeamSearch(e.target.value)} placeholder="Search team, project ID..." className={`${INPUT_CLS} w-56 py-1.5`} />
+                <input type="search" value={teamSearch} onChange={(e) => setTeamSearch(e.target.value)} placeholder="Search team, project ID..." className={`${INPUT_CLS} w-full sm:w-56 py-1.5`} />
                 <select value={teamStatusFilter} onChange={(e) => setTeamStatusFilter(e.target.value)} className="px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
                   <option value="ALL">All Statuses</option>
                   <option value="Finalized">Finalized</option>
@@ -353,7 +351,7 @@ export function CoordinatorPortal() {
       {/* ==================== REVIEW SCHEDULES ==================== */}
       {activeView === 'schedules' && (
         <div className="flex flex-col gap-4">
-          <SectionHeader eyebrow="All Reviewers • Read-Only" title="Reviewer-Wise Schedules" />
+          <SectionHeader eyebrow="All Reviewers" title="Reviewer-Wise Schedules" />
           <Card className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead className="bg-surface-canvas border-b border-outline-subtle">
@@ -456,7 +454,7 @@ export function CoordinatorPortal() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h1 className="font-headline text-headline-lg text-on-surface">Marks Overview (All Reviewers)</h1>
-                <p className="font-body text-body-sm text-on-surface-muted mt-0.5">Read-only criterion-wise marks across every student and reviewer.</p>
+                <p className="font-body text-body-sm text-on-surface-muted mt-0.5">Criterion-wise marks across every student and reviewer.</p>
               </div>
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => exportOverview('excel')} className={BTN_OUTLINE}><FileSpreadsheet className="w-4 h-4" /> Excel</button>
@@ -549,20 +547,26 @@ export function CoordinatorPortal() {
       {activeView === 'attendance' && activeAttStage && (
         <div className="flex flex-col gap-4">
           <SectionHeader
-            eyebrow="All Reviewers • Read-Only"
+            eyebrow="Reviewer Students"
             title="Student Attendance"
             actions={
               <>
-                <select value={attStageId || activeAttStage.id} onChange={(e) => setAttStageId(e.target.value)} className="px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
+                <select value={reviewerFilter} onChange={(e) => setReviewerFilter(e.target.value)} className="w-full sm:w-auto px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
+                  <option value="ALL">All Reviewers</option>
+                  {reviewers.map((r) => (
+                    <option key={r.reviewer.id} value={r.reviewer.id}>{r.reviewer.faculty_id} — {r.reviewer.faculty_name}</option>
+                  ))}
+                </select>
+                <select value={attStageId || activeAttStage.id} onChange={(e) => setAttStageId(e.target.value)} className="w-full sm:w-auto px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
                   {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
-                <select value={attStatusFilter} onChange={(e) => setAttStatusFilter(e.target.value)} className="px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
+                <select value={attStatusFilter} onChange={(e) => setAttStatusFilter(e.target.value)} className="w-full sm:w-auto px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
                   <option value="ALL">All Statuses</option>
                   <option value="present">Present</option>
                   <option value="absent">Absent</option>
                   <option value="excused">Excused</option>
                 </select>
-                <input type="search" value={attSearch} onChange={(e) => setAttSearch(e.target.value)} placeholder="Search roll no, name..." className={`${INPUT_CLS} w-52 py-1.5`} />
+                <input type="search" value={attSearch} onChange={(e) => setAttSearch(e.target.value)} placeholder="Search roll no, name..." className={`${INPUT_CLS} w-full sm:w-52 py-1.5`} />
               </>
             }
           />
@@ -579,7 +583,7 @@ export function CoordinatorPortal() {
               </thead>
               <tbody className="divide-y divide-outline-subtle">
                 {students
-                  .filter((s) => reviewerFilter === 'ALL' || s.reviewer?.id === reviewerFilter)
+                  .filter((s) => Boolean(s.reviewer) && (reviewerFilter === 'ALL' || s.reviewer?.id === reviewerFilter))
                   .map((s) => ({
                     s,
                     att: db.attendance.find((a) => a.stage_id === activeAttStage.id && a.student_id === s.student.id) ?? null,
@@ -628,7 +632,7 @@ export function CoordinatorPortal() {
         return (
           <div className="flex flex-col gap-4">
             <SectionHeader
-              eyebrow="All Reviewers • Read-Only"
+              eyebrow="All Reviewers"
               title="Uploaded Files"
               actions={<ViewToggle mode={subViewMode} onChange={setSubViewMode} />}
             />

@@ -7,6 +7,7 @@ import type {
   EnrichedReviewer,
   EnrichedStudent,
   EnrichedTeam,
+  InvitableStudent,
   PortalDatabase,
   PriorityLevel,
   Profile,
@@ -209,6 +210,7 @@ export async function fetchPortalDatabase(): Promise<PortalDatabase> {
     'students',
     'teams',
     'team_members',
+    'team_invitations',
     'projects',
     'review_stages',
     'evaluation_criteria',
@@ -352,6 +354,30 @@ export async function finalizeTeam(teamId: string): Promise<{ team_id: string; i
   });
   if (error) throw new Error(error.message);
   return data as { team_id: string; is_finalized: boolean; member_count: number };
+}
+
+export async function getInvitableStudents(): Promise<InvitableStudent[]> {
+  const { data, error } = await supabase.rpc('get_invitable_students');
+  if (error) throw new Error(error.message);
+  return (data as InvitableStudent[]) ?? [];
+}
+
+export async function sendTeamInvite(teamId: string, invitedStudentId: string): Promise<string> {
+  const { data, error } = await supabase.rpc('send_team_invite', {
+    p_team_id: teamId,
+    p_invited_student_id: invitedStudentId,
+  });
+  if (error) throw new Error(error.message);
+  return data as string;
+}
+
+export async function respondTeamInvite(inviteId: string, accept: boolean): Promise<{ status: string; team_id?: string }> {
+  const { data, error } = await supabase.rpc('respond_team_invite', {
+    p_invite_id: inviteId,
+    p_accept: accept,
+  });
+  if (error) throw new Error(error.message);
+  return data as { status: string; team_id?: string };
 }
 
 export async function createProject(

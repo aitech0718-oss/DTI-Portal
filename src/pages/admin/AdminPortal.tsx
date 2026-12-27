@@ -39,6 +39,7 @@ import {
   Modal,
   Pagination,
   SectionHeader,
+  ConfirmDialog,
   usePersistedView,
   useViewMode,
   ViewToggle,
@@ -141,6 +142,8 @@ export function AdminPortal() {
     phone: '',
     department: 'Information Technology',
   });
+  const [resettingUser, setResettingUser] = useState<{ authUserId: string; name: string } | null>(null);
+  const [resettingPwd, setResettingPwd] = useState(false);
 
   // Team & project management filters & modals
   const [teamSearch, setTeamSearch] = useState('');
@@ -738,14 +741,7 @@ export function AdminPortal() {
                       {s.student.auth_user_id && (
                         <button
                           type="button"
-                          onClick={async () => {
-                            try {
-                              await adminResetUserPassword(s.student.auth_user_id!);
-                              notify(`Password reset to Rec@2026.`, 'success');
-                            } catch (err) {
-                              notify(err instanceof Error ? err.message : 'Failed.', 'error');
-                            }
-                          }}
+                          onClick={() => setResettingUser({ authUserId: s.student.auth_user_id!, name: s.student.student_name })}
                           className="font-label text-on-surface-muted hover:text-primary"
                         >
                           Reset Pwd
@@ -846,7 +842,7 @@ export function AdminPortal() {
             title={`Manage Reviewers & Coordinators (${allFacultyDirectory.length})`}
             actions={
               <>
-                <input type="search" value={revSearch} onChange={(e) => setRevSearch(e.target.value)} placeholder="Search name, ID, email..." className={`${INPUT_CLS} w-56 py-1.5`} />
+                <input type="search" value={revSearch} onChange={(e) => setRevSearch(e.target.value)} placeholder="Search name, ID, email..." className={`${INPUT_CLS} w-full sm:w-56 py-1.5`} />
                 <button type="button" onClick={() => setCreateCoordOpen(true)} className={BTN_SECONDARY}><Plus className="w-4 h-4" /> Add Coordinator</button>
                 <button type="button" onClick={() => setCreateRevOpen(true)} className={BTN_PRIMARY}><Plus className="w-4 h-4" /> Add Reviewer</button>
                 <ViewToggle mode={revViewMode} onChange={setRevViewMode} />
@@ -913,14 +909,7 @@ export function AdminPortal() {
                       {r.reviewer.auth_user_id ? (
                         <button
                           type="button"
-                          onClick={async () => {
-                            try {
-                              await adminResetUserPassword(r.reviewer.auth_user_id!);
-                              notify('Password reset to Rec@2026.', 'success');
-                            } catch (err) {
-                              notify(err instanceof Error ? err.message : 'Failed.', 'error');
-                            }
-                          }}
+                          onClick={() => setResettingUser({ authUserId: r.reviewer.auth_user_id!, name: r.reviewer.faculty_name })}
                           className="inline-flex items-center gap-1 font-label text-label-sm text-primary hover:underline"
                         >
                           <KeyRound className="w-3.5 h-3.5" /> Reset Pwd
@@ -973,14 +962,7 @@ export function AdminPortal() {
                         {r.reviewer.auth_user_id && (
                           <button
                             type="button"
-                            onClick={async () => {
-                              try {
-                                await adminResetUserPassword(r.reviewer.auth_user_id!);
-                                notify('Password reset to Rec@2026.', 'success');
-                              } catch (err) {
-                                notify(err instanceof Error ? err.message : 'Failed.', 'error');
-                              }
-                            }}
+                            onClick={() => setResettingUser({ authUserId: r.reviewer.auth_user_id!, name: r.reviewer.faculty_name })}
                             className="font-label text-label-sm text-primary hover:underline"
                           >
                             Reset Pwd
@@ -1414,7 +1396,7 @@ export function AdminPortal() {
             title="Marks Management"
             actions={
               <>
-                <input type="search" value={marksSearch} onChange={(e) => setMarksSearch(e.target.value)} placeholder="Search Project ID, student..." className={`${INPUT_CLS} w-56 py-1.5`} />
+                <input type="search" value={marksSearch} onChange={(e) => setMarksSearch(e.target.value)} placeholder="Search Project ID, student..." className={`${INPUT_CLS} w-full sm:w-56 py-1.5`} />
                 <ViewToggle mode={marksViewMode} onChange={setMarksViewMode} />
               </>
             }
@@ -2187,6 +2169,30 @@ export function AdminPortal() {
           </div>
         </form>
       </Modal>
+      <ConfirmDialog
+        open={Boolean(resettingUser)}
+        title="Reset User Password?"
+        description={`Reset password for "${resettingUser?.name ?? ''}" to the default temporary password Rec@2026?`}
+        confirmLabel={resettingPwd ? 'Resetting...' : 'Yes, Reset Password'}
+        onCancel={() => setResettingUser(null)}
+        onConfirm={async () => {
+          if (!resettingUser) return;
+          setResettingPwd(true);
+          try {
+            await adminResetUserPassword(resettingUser.authUserId);
+            setResettingUser(null);
+            notify(`Password for ${resettingUser.name} reset to Rec@2026.`, 'success');
+          } catch (err) {
+            notify(err instanceof Error ? err.message : 'Failed to reset password.', 'error');
+          } finally {
+            setResettingPwd(false);
+          }
+        }}
+      >
+        <p className="font-body text-body-sm text-on-surface-muted">
+          The user will be required to set a new personal password on their next login.
+        </p>
+      </ConfirmDialog>
     </PortalShell>
   );
 }

@@ -153,13 +153,15 @@ export function ReviewerPortal() {
   const [savingFiles, setSavingFiles] = useState(false);
 
   // Attendance state
+  const [attMode, setAttMode] = useState<'review' | 'team'>('review');
   const [attTeamId, setAttTeamId] = useState('');
   const [attStageId, setAttStageId] = useState('');
   const [attDate, setAttDate] = useState(new Date().toISOString().slice(0, 10));
   const [attDrafts, setAttDrafts] = useState<Record<string, { status: AttendanceStatus; remarks: string }>>({});
+  const [attEditing, setAttEditing] = useState(false);
 
   // Instructions form
-  const [insTeamId, setInsTeamId] = useState('');
+  const [insTeamId, setInsTeamId] = useState('ALL');
   const [insTitle, setInsTitle] = useState('');
   const [insContent, setInsContent] = useState('');
   const [insPriority, setInsPriority] = useState<PriorityLevel>('normal');
@@ -228,7 +230,6 @@ export function ReviewerPortal() {
       const firstId = assignedTeams[0].team.id;
       if (!evalTeamId || !assignedTeams.some((t) => t.team.id === evalTeamId)) setEvalTeamId(firstId);
       if (!attTeamId || !assignedTeams.some((t) => t.team.id === attTeamId)) setAttTeamId(firstId);
-      if (!insTeamId) setInsTeamId(firstId);
       if (!tskTeamId) setTskTeamId(firstId);
     }
     if (publishedStages.length > 0) {
@@ -289,16 +290,24 @@ export function ReviewerPortal() {
   }, [db, evalTeamId, evalStageId, assignedTeams, stages]);
 
   useEffect(() => {
-    if (!db || !attTeamId || !attStageId) return;
-    const team = assignedTeams.find((t) => t.team.id === attTeamId);
-    if (!team) return;
+    if (!db || !attStageId) return;
     const next: Record<string, { status: AttendanceStatus; remarks: string }> = {};
-    team.members.forEach((m) => {
-      const rec = db.attendance.find((a) => a.stage_id === attStageId && a.student_id === m.student.id);
-      next[m.student.id] = { status: rec?.status ?? 'present', remarks: rec?.remarks ?? '' };
-    });
+    if (attMode === 'team') {
+      const team = assignedTeams.find((t) => t.team.id === attTeamId);
+      if (!team) return;
+      team.members.forEach((m) => {
+        const rec = db.attendance.find((a) => a.stage_id === attStageId && a.student_id === m.student.id);
+        next[m.student.id] = { status: rec?.status ?? 'present', remarks: rec?.remarks ?? '' };
+      });
+    } else {
+      assignedStudents.forEach((s) => {
+        const rec = db.attendance.find((a) => a.stage_id === attStageId && a.student_id === s.student.id);
+        next[s.student.id] = { status: rec?.status ?? 'present', remarks: rec?.remarks ?? '' };
+      });
+    }
     setAttDrafts(next);
-  }, [db, attTeamId, attStageId, assignedTeams]);
+    setAttEditing(false);
+  }, [db, attMode, attTeamId, attStageId, assignedTeams, assignedStudents]);
 
   if (!db || !session) return null;
 
@@ -1462,6 +1471,23 @@ export function ReviewerPortal() {
 
                   {/* Saved Evaluation Banner OR Inline Evaluation Criteria Form */}
                   {selectedEvalTeam && selectedEvalStage && (() => {
+                    if (!selectedEvalTeam.team.is_finalized || !selectedEvalTeam.project) {
+                      return (
+                        <Card className="p-5 flex flex-wrap items-center justify-between gap-3 border-warning/40 bg-warning-container/30">
+                          <div>
+                            <p className="font-headline text-title-md text-on-surface">
+                              Mark Entry Locked for "{selectedEvalTeam.team.team_name}"
+                            </p>
+                            <p className="font-body text-body-sm text-on-surface-muted mt-0.5">
+                              Marks can only be entered after the team finalizes team formation and creates their project.
+                            </p>
+                          </div>
+                          <Badge tone="warning">
+                            {!selectedEvalTeam.team.is_finalized ? 'Team Not Finalized' : 'Project Not Created'}
+                          </Badge>
+                        </Card>
+                      );
+                    }
                     const evalSchedule = myCommonSchedules.find((s) => s.stage_id === selectedEvalStage.id && s.status === 'published');
                     const todayIso = new Date().toISOString().slice(0, 10);
                     const isMarkEntryOpen = Boolean(evalSchedule && todayIso >= evalSchedule.scheduled_date);
@@ -2007,22 +2033,54 @@ export function ReviewerPortal() {
         const todayIso = new Date().toISOString().slice(0, 10);
         const isReviewDateToday = Boolean(effectiveAttDate && todayIso === effectiveAttDate);
 
+        const targetStudents =
+          attMode === 'review'
+            ? assignedStudents.map((s) => ({
+                student: s.student,
+                teamId: s.team?.id ?? '',
+                teamLabel: s.project?.project_code ?? s.team?.team_name ?? 'No Team',
+              }))
+            : (selectedAttTeam?.members ?? []).map((m) => ({
+                student: m.student,
+                teamId: selectedAttTeam?.team.id ?? '',
+                teamLabel: selectedAttTeam?.project?.project_code ?? selectedAttTeam?.team.team_name ?? '',
+              }));
+
+        const savedForTarget = targetStudents.filter((t) =>
+          db.attendance.some((a) => a.stage_id === effectiveAttStageId && a.student_id === t.student.id)
+        );
+        const isAlreadySaved = targetStudents.length > 0 && savedForTarget.length === targetStudents.length;
+        const showMinimized = isAlreadySaved && !attEditing;
+
+        const presentCnt = targetStudents.filter((t) => (attDrafts[t.student.id]?.status ?? 'present') === 'present').length;
+        const absentCnt = targetStudents.filter((t) => attDrafts[t.student.id]?.status === 'absent').length;
+        const excusedCnt = targetStudents.filter((t) => attDrafts[t.student.id]?.status === 'excused').length;
+
         return (
           <div className="flex flex-col gap-4">
             <SectionHeader
-              eyebrow="Individual Student Attendance"
+              eyebrow="Review-Wise & Team-Wise Attendance"
               title="Mark Student Attendance"
-              subtitle={selectedAttTeam?.project ? `Final Project ID: ${selectedAttTeam.project.project_code}` : 'Attendance is locked to published review dates.'}
+              subtitle="Default view is Review-wise across your assigned students; switch to Team-wise anytime."
               actions={
-                publishedSchedules.length > 0 ? (
-                  <>
-                    <select value={attTeamId} onChange={(e) => setAttTeamId(e.target.value)} className="px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
-                      {assignedTeams.map((t) => (
-                        <option key={t.team.id} value={t.team.id}>
-                          {t.project?.project_code ?? 'Project Pending'} • {t.team.team_name}
-                        </option>
-                      ))}
-                    </select>
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  <div className="inline-flex items-center p-1 rounded-full bg-surface-canvas border border-outline-subtle">
+                    <button
+                      type="button"
+                      onClick={() => setAttMode('review')}
+                      className={`px-3 py-1 rounded-full font-label text-[11px] ${attMode === 'review' ? 'bg-primary text-on-primary' : 'text-on-surface-muted'}`}
+                    >
+                      Review-wise
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAttMode('team')}
+                      className={`px-3 py-1 rounded-full font-label text-[11px] ${attMode === 'team' ? 'bg-primary text-on-primary' : 'text-on-surface-muted'}`}
+                    >
+                      Team-wise
+                    </button>
+                  </div>
+                  {publishedSchedules.length > 0 && (
                     <select
                       value={effectiveAttStageId}
                       onChange={(e) => {
@@ -2031,7 +2089,7 @@ export function ReviewerPortal() {
                         const sch = publishedSchedules.find((s) => s.stage_id === stgId);
                         if (sch) setAttDate(sch.scheduled_date);
                       }}
-                      className="px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm"
+                      className="w-full sm:w-auto px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm"
                     >
                       {publishedSchedules.map((sch) => {
                         const stg = stages.find((s) => s.id === sch.stage_id);
@@ -2042,8 +2100,17 @@ export function ReviewerPortal() {
                         );
                       })}
                     </select>
-                  </>
-                ) : undefined
+                  )}
+                  {attMode === 'team' && (
+                    <select value={attTeamId} onChange={(e) => setAttTeamId(e.target.value)} className="w-full sm:w-auto px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
+                      {assignedTeams.map((t) => (
+                        <option key={t.team.id} value={t.team.id}>
+                          {t.project?.project_code ?? 'Project Pending'} • {t.team.team_name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
               }
             />
             {publishedSchedules.length === 0 ? (
@@ -2057,8 +2124,33 @@ export function ReviewerPortal() {
                   </button>
                 }
               />
-            ) : !selectedAttTeam ? (
-              <EmptyState icon={<UserCheck className="w-5 h-5" />} title="No teams available" description="Teams assigned to you will appear here for attendance." />
+            ) : targetStudents.length === 0 ? (
+              <EmptyState icon={<UserCheck className="w-5 h-5" />} title="No students available" description="Students assigned to you will appear here for attendance." />
+            ) : showMinimized ? (
+              <Card className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <span className="w-10 h-10 rounded-full bg-success-container text-success flex items-center justify-center shrink-0">
+                    <CheckCircle2 className="w-5 h-5" />
+                  </span>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone="success">Attendance Saved</Badge>
+                      <span className="font-mono text-[12px] text-primary font-semibold">{formatDate(effectiveAttDate)}</span>
+                    </div>
+                    <p className="font-body text-body-sm text-on-surface-muted mt-1">
+                      Present: <strong className="text-success">{presentCnt}</strong> • Absent: <strong className="text-error">{absentCnt}</strong> • Excused: <strong className="text-on-warning-container">{excusedCnt}</strong>
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={!isReviewDateToday}
+                  onClick={() => setAttEditing(true)}
+                  className={BTN_OUTLINE}
+                >
+                  <Pencil className="w-4 h-4" /> Edit Attendance
+                </button>
+              </Card>
             ) : (
               <Card className="p-4 flex flex-col gap-3">
                 <div className={`p-3 rounded-md border flex flex-wrap items-center justify-between gap-2 ${
@@ -2078,22 +2170,24 @@ export function ReviewerPortal() {
                   </Badge>
                 </div>
 
-                {selectedAttTeam.members.map((m) => {
-                  const cur = attDrafts[m.student.id] ?? { status: 'present' as AttendanceStatus, remarks: '' };
+                {targetStudents.map(({ student, teamLabel }) => {
+                  const cur = attDrafts[student.id] ?? { status: 'present' as AttendanceStatus, remarks: '' };
                   return (
-                    <div key={m.student.id} className="p-3.5 rounded-md bg-surface-canvas border border-outline-subtle flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <p className="font-label text-body-md font-bold text-on-surface">{m.student.student_name}</p>
-                        <p className="font-mono text-[11px] text-primary">{m.student.roll_number}</p>
+                    <div key={student.id} className="p-3.5 rounded-md bg-surface-canvas border border-outline-subtle flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-label text-body-md font-bold text-on-surface truncate">{student.student_name}</p>
+                        <p className="font-mono text-[11px] text-primary">
+                          {student.roll_number} {teamLabel ? `• ${teamLabel}` : ''}
+                        </p>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                         <input
                           type="text"
                           disabled={!isReviewDateToday}
                           value={cur.remarks}
-                          onChange={(e) => setAttDrafts((prev) => ({ ...prev, [m.student.id]: { ...cur, remarks: e.target.value } }))}
+                          onChange={(e) => setAttDrafts((prev) => ({ ...prev, [student.id]: { ...cur, remarks: e.target.value } }))}
                           placeholder="Remarks (optional)"
-                          className="px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-[12px] w-44 disabled:opacity-60"
+                          className="px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-[12px] w-full sm:w-44 disabled:opacity-60"
                         />
                         {(['present', 'absent', 'excused'] as AttendanceStatus[]).map((st) => {
                           const active = cur.status === st;
@@ -2104,7 +2198,7 @@ export function ReviewerPortal() {
                               key={st}
                               type="button"
                               disabled={!isReviewDateToday}
-                              onClick={() => setAttDrafts((prev) => ({ ...prev, [m.student.id]: { ...cur, status: st } }))}
+                              onClick={() => setAttDrafts((prev) => ({ ...prev, [student.id]: { ...cur, status: st } }))}
                               className={`px-3 py-1 rounded-full font-label text-[11px] capitalize disabled:opacity-60 ${active ? cls : 'bg-surface border border-outline text-on-surface hover:bg-primary-container'}`}
                             >
                               {st}
@@ -2115,7 +2209,12 @@ export function ReviewerPortal() {
                     </div>
                   );
                 })}
-                <div className="flex justify-end pt-1">
+                <div className="flex justify-end gap-2 pt-1">
+                  {isAlreadySaved && (
+                    <button type="button" onClick={() => setAttEditing(false)} className={BTN_OUTLINE}>
+                      Cancel
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={!isReviewDateToday}
@@ -2125,16 +2224,43 @@ export function ReviewerPortal() {
                         return;
                       }
                       try {
-                        await saveAttendance(session, {
-                          teamId: selectedAttTeam.team.id,
-                          stageId: effectiveAttStageId,
-                          reviewDate: effectiveAttDate,
-                          records: selectedAttTeam.members.map((m) => ({
-                            student_id: m.student.id,
-                            status: attDrafts[m.student.id]?.status ?? 'present',
-                            remarks: attDrafts[m.student.id]?.remarks ?? '',
-                          })),
-                        });
+                        if (attMode === 'team' && selectedAttTeam) {
+                          await saveAttendance(session, {
+                            teamId: selectedAttTeam.team.id,
+                            stageId: effectiveAttStageId,
+                            reviewDate: effectiveAttDate,
+                            records: selectedAttTeam.members.map((m) => ({
+                              student_id: m.student.id,
+                              status: attDrafts[m.student.id]?.status ?? 'present',
+                              remarks: attDrafts[m.student.id]?.remarks ?? '',
+                            })),
+                          });
+                        } else {
+                          const byTeam = new Map<string, Array<{ student_id: string; status: AttendanceStatus; remarks?: string }>>();
+                          targetStudents.forEach((t) => {
+                            if (!t.teamId) return;
+                            const arr = byTeam.get(t.teamId) ?? [];
+                            arr.push({
+                              student_id: t.student.id,
+                              status: attDrafts[t.student.id]?.status ?? 'present',
+                              remarks: attDrafts[t.student.id]?.remarks ?? '',
+                            });
+                            byTeam.set(t.teamId, arr);
+                          });
+                          if (byTeam.size === 0) {
+                            notify('Students must belong to a team before saving stage attendance.', 'error');
+                            return;
+                          }
+                          for (const [tId, recs] of byTeam.entries()) {
+                            await saveAttendance(session, {
+                              teamId: tId,
+                              stageId: effectiveAttStageId,
+                              reviewDate: effectiveAttDate,
+                              records: recs,
+                            });
+                          }
+                        }
+                        setAttEditing(false);
                         await refresh();
                         notify('Attendance saved successfully!', 'success');
                       } catch (err) {
@@ -2162,7 +2288,7 @@ export function ReviewerPortal() {
                 e.preventDefault();
                 try {
                   await createInstruction(session, {
-                    teamId: insTeamId || null,
+                    teamId: insTeamId === 'ALL' ? null : insTeamId,
                     title: insTitle,
                     content: insContent,
                     priority: insPriority,
@@ -2179,7 +2305,7 @@ export function ReviewerPortal() {
               className="flex flex-col gap-3"
             >
               <select value={insTeamId} onChange={(e) => setInsTeamId(e.target.value)} className={INPUT_CLS}>
-                <option value="">All Assigned Teams</option>
+                <option value="ALL">All Assigned Teams</option>
                 {assignedTeams.map((t) => (
                   <option key={t.team.id} value={t.team.id}>{t.project?.project_code ?? 'Project Pending'} — {t.team.team_name}</option>
                 ))}
