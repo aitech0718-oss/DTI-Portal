@@ -36,7 +36,7 @@ export function TeamProjectTimeline({
       time: project ? formatDateTime(project.created_at) : 'Pending',
       done: Boolean(project),
       icon: FolderPlus,
-      detail: project ? (isDraft ? 'Draft Saved' : project.project_code) : undefined,
+      detail: project ? (isDraft ? 'Draft Saved' : project.title) : undefined,
     },
     {
       label: isRejected ? 'Revision Requested' : 'Project Verified',

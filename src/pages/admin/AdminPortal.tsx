@@ -345,7 +345,7 @@ export function AdminPortal() {
 
   const REPORT_DEFS = [
     { key: 'student_performance', title: 'Student Performance', desc: 'Total marks & attendance per student.' },
-    { key: 'team_performance', title: 'Team & Project Performance', desc: 'Final Project ID, Team ID, reviewer, capacity & progress.' },
+    { key: 'team_performance', title: 'Team & Project Performance', desc: 'Team ID, Team ID, reviewer, capacity & progress.' },
     { key: 'individual_marks', title: 'Individual Marks & Criteria', desc: 'Criterion-wise marks & publication status per student.' },
     { key: 'review_completion', title: 'Review Completion Matrix', desc: '0th to 3rd review status across all teams.' },
     { key: 'attendance', title: 'Attendance Report', desc: 'Individual review attendance ledger.' },
@@ -366,7 +366,7 @@ export function AdminPortal() {
         { header: 'Bucket', key: 'bucket' },
         { header: 'Faculty ID', key: 'fac' },
         { header: 'Team ID', key: 'team' },
-        { header: 'Final Project ID', key: 'proj' },
+        { header: 'Team ID', key: 'proj' },
         { header: 'Total Marks', key: 'marks' },
         { header: 'Max', key: 'max' },
         { header: 'Attendance %', key: 'att' },
@@ -383,7 +383,7 @@ export function AdminPortal() {
           bucket: s.student.bucket,
           fac: s.reviewer?.faculty_id ?? 'Unassigned',
           team: s.team?.team_code ?? 'Unassigned',
-          proj: s.project?.project_code ?? 'Not Created',
+          proj: s.team?.final_team_id ?? s.team?.team_code ?? 'Not Created',
           marks: tot,
           max: mx,
           att: att.length > 0 ? `${Math.round((pres / att.length) * 100)}%` : '—',
@@ -392,7 +392,7 @@ export function AdminPortal() {
     } else if (reportKey === 'team_performance') {
       title = 'Team & Project Performance Report';
       columns = [
-        { header: 'Final Project ID', key: 'proj' },
+        { header: 'Team ID', key: 'proj' },
         { header: 'Team ID', key: 'code' },
         { header: 'Team Name', key: 'tname' },
         { header: 'Project Title', key: 'title' },
@@ -401,7 +401,7 @@ export function AdminPortal() {
         { header: 'Status', key: 'status' },
       ];
       rows = teams.map((t) => ({
-        proj: t.project?.project_code ?? 'Not Created',
+        proj: t.team.final_team_id ?? t.team.team_code,
         code: t.team.team_code,
         tname: t.team.team_name,
         title: t.project?.title ?? '—',
@@ -412,7 +412,7 @@ export function AdminPortal() {
     } else if (reportKey === 'individual_marks') {
       title = 'Individual Criterion-wise Marks Report';
       columns = [
-        { header: 'Final Project ID', key: 'proj' },
+        { header: 'Team ID', key: 'proj' },
         { header: 'Team ID', key: 'code' },
         { header: 'Roll Number', key: 'roll' },
         { header: 'Student', key: 'name' },
@@ -431,7 +431,7 @@ export function AdminPortal() {
           ? getCriteriaForStage(stg).map((c) => `${c.label}: ${m.criteria_scores?.[c.key] ?? 0}`).join(' | ')
           : '';
         return {
-          proj: proj?.project_code ?? 'Not Created',
+          proj: tm?.final_team_id ?? tm?.team_code ?? 'Not Created',
           code: tm?.team_code ?? '—',
           roll: stu?.student.roll_number ?? '—',
           name: stu?.student.student_name ?? '—',
@@ -444,7 +444,7 @@ export function AdminPortal() {
     } else if (reportKey === 'review_completion') {
       title = 'Review Completion Matrix';
       columns = [
-        { header: 'Final Project ID', key: 'proj' },
+        { header: 'Team ID', key: 'proj' },
         { header: 'Team ID', key: 'code' },
         { header: '0th Review', key: 's0' },
         { header: '1st Review', key: 's1' },
@@ -452,7 +452,7 @@ export function AdminPortal() {
         { header: '3rd Review', key: 's3' },
       ];
       rows = teams.map((t) => {
-        const row: Record<string, unknown> = { proj: t.project?.project_code ?? 'Not Created', code: t.team.team_code };
+        const row: Record<string, unknown> = { proj: t.team.final_team_id ?? t.team.team_code, code: t.team.team_code };
         [0, 1, 2, 3].forEach((n) => {
           const stg = stages.find((s) => s.stage_number === n);
           const ev = stg ? db.evaluations.find((e) => e.team_id === t.team.id && e.stage_id === stg.id) : null;
@@ -463,7 +463,7 @@ export function AdminPortal() {
     } else if (reportKey === 'attendance') {
       title = 'Attendance Report';
       columns = [
-        { header: 'Final Project ID', key: 'proj' },
+        { header: 'Team ID', key: 'proj' },
         { header: 'Team ID', key: 'code' },
         { header: 'Stage', key: 'stage' },
         { header: 'Roll Number', key: 'roll' },
@@ -477,7 +477,7 @@ export function AdminPortal() {
         const stg = stages.find((s) => s.id === a.stage_id);
         const stu = students.find((s) => s.student.id === a.student_id);
         return {
-          proj: proj?.project_code ?? 'Not Created',
+          proj: tm?.final_team_id ?? tm?.team_code ?? 'Not Created',
           code: tm?.team_code ?? '—',
           stage: stg?.name ?? '—',
           roll: stu?.student.roll_number ?? '—',
@@ -507,7 +507,7 @@ export function AdminPortal() {
     } else {
       title = 'Document Submissions Report';
       columns = [
-        { header: 'Final Project ID', key: 'proj' },
+        { header: 'Team ID', key: 'proj' },
         { header: 'Team ID', key: 'code' },
         { header: 'Stage', key: 'stage' },
         { header: 'File Name', key: 'file' },
@@ -519,7 +519,7 @@ export function AdminPortal() {
         const proj = db.projects.find((p) => p.team_id === s.team_id);
         const stg = stages.find((st) => st.id === s.stage_id);
         return {
-          proj: proj?.project_code ?? 'Not Created',
+          proj: tm?.final_team_id ?? tm?.team_code ?? 'Not Created',
           code: tm?.team_code ?? '—',
           stage: stg?.name ?? '—',
           file: s.file_name,
@@ -553,7 +553,7 @@ export function AdminPortal() {
                 Welcome, {session.user.full_name}
               </h1>
               <p className="font-body text-body-sm text-on-surface-muted mt-0.5">
-                Live Supabase directory counts, team capacities, Final Project IDs, common review schedules, marks &amp; reports.
+                Live Supabase directory counts, team capacities, Original Team IDs, common review schedules, marks &amp; reports.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -751,7 +751,7 @@ export function AdminPortal() {
                       <div className="flex flex-wrap gap-1 mt-1.5">
                         {s.reviewer && <Badge tone="neutral" mono>{s.reviewer.faculty_id}</Badge>}
                         {s.team ? <Badge tone="primary" mono>{s.team.team_code}</Badge> : <Badge tone="warning">No Team</Badge>}
-                        {s.project && <Badge tone="success" mono>{s.project.project_code}</Badge>}
+                        {s.team?.final_team_id && <Badge tone="primary" mono>{s.team.final_team_id}</Badge>}
                       </div>
                     </div>
                     <div className="flex items-center justify-between pt-2 border-t border-outline-subtle text-[12px]">
@@ -808,7 +808,7 @@ export function AdminPortal() {
                         <td className="px-3.5 py-2.5">
                           <div className="flex flex-wrap gap-1">
                             {s.team ? <Badge tone="primary" mono>{s.team.team_code}</Badge> : <Badge tone="neutral">No Team</Badge>}
-                            {s.project && <Badge tone="success" mono>{s.project.project_code}</Badge>}
+                            {s.team?.final_team_id && <Badge tone="primary" mono>{s.team.final_team_id}</Badge>}
                           </div>
                         </td>
                         <td className="px-3.5 py-2.5"><Badge tone={s.student.account_status === 'active' ? 'success' : 'error'}>{s.student.account_status}</Badge></td>
@@ -1024,7 +1024,7 @@ export function AdminPortal() {
                 type="search"
                 value={teamSearch}
                 onChange={(e) => setTeamSearch(e.target.value)}
-                placeholder="Search team name, project name, Final Project ID..."
+                placeholder="Search team name, project name, Team ID..."
                 className={`${INPUT_CLS} pl-9 py-1.5`}
               />
             </div>
@@ -1076,7 +1076,7 @@ export function AdminPortal() {
                   <div className="flex flex-col gap-2">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <Badge tone="primary" mono>{t.team.team_code}</Badge>
-                      {t.project ? <Badge tone="success" mono>{t.project.project_code}</Badge> : <Badge tone="warning">Project Not Created</Badge>}
+                      <Badge tone={t.team.final_team_id ? "primary" : "neutral"} mono>{t.team.final_team_id ?? t.team.team_code}</Badge>
                     </div>
                     <div>
                       <h2 className="font-headline text-title-md text-on-surface">{t.team.team_name}</h2>
@@ -1105,7 +1105,7 @@ export function AdminPortal() {
                 <thead className="bg-surface-canvas border-b border-outline-subtle">
                   <tr>
                     <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Team Name &amp; ID</th>
-                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Final Project ID</th>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Team ID</th>
                     <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Members / Cap</th>
                     <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Reviewer</th>
                     <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Status</th>
@@ -1122,7 +1122,7 @@ export function AdminPortal() {
                       <td className="px-4 py-2.5">
                         {t.project ? (
                           <div>
-                            <Badge tone="success" mono>{t.project.project_code}</Badge>
+                            <Badge tone="primary" mono>{t.team.final_team_id ?? t.team.team_code}</Badge>
                             <p className="font-body text-[11px] text-on-surface-muted mt-0.5">{t.project.title}</p>
                           </div>
                         ) : (
@@ -1414,7 +1414,7 @@ export function AdminPortal() {
             title="Marks Management"
             actions={
               <>
-                <input type="search" value={marksSearch} onChange={(e) => setMarksSearch(e.target.value)} placeholder="Search Project ID, student..." className={`${INPUT_CLS} w-full sm:w-56 py-1.5`} />
+                <input type="search" value={marksSearch} onChange={(e) => setMarksSearch(e.target.value)} placeholder="Search Team ID, student..." className={`${INPUT_CLS} w-full sm:w-56 py-1.5`} />
                 <ViewToggle mode={marksViewMode} onChange={setMarksViewMode} />
               </>
             }
@@ -1467,7 +1467,7 @@ export function AdminPortal() {
                 {items.map((row) => row.stg && (
                   <Card key={row.m.id} className="p-4 flex flex-col gap-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <Badge tone="primary" mono>{row.proj?.project_code ?? row.tm?.team_code}</Badge>
+                      <Badge tone="primary" mono>{row.tm?.final_team_id ?? row.tm?.team_code}</Badge>
                       <Badge tone={row.m.is_published ? 'success' : 'warning'}>{row.m.is_published ? 'Published' : 'Draft'}</Badge>
                     </div>
                     <div>
@@ -1522,7 +1522,7 @@ export function AdminPortal() {
                 <table className="w-full text-left border-collapse">
                   <thead className="bg-surface-canvas border-b border-outline-subtle">
                     <tr>
-                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Final Project ID</th>
+                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Team ID</th>
                       <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Stage</th>
                       <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Student</th>
                       <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Total</th>
@@ -1533,7 +1533,7 @@ export function AdminPortal() {
                   <tbody className="divide-y divide-outline-subtle">
                     {items.map((row) => (
                       <tr key={row.m.id}>
-                        <td className="px-4 py-2.5 font-mono text-[11px] text-primary">{row.proj?.project_code ?? row.tm?.team_code}</td>
+                        <td className="px-4 py-2.5 font-mono text-[11px] text-primary">{row.tm?.final_team_id ?? row.tm?.team_code}</td>
                         <td className="px-4 py-2.5 font-body text-[12px]">{row.stg?.name}</td>
                         <td className="px-4 py-2.5 font-body text-[12px]">{row.stu?.student.student_name} ({row.stu?.student.roll_number})</td>
                         <td className="px-4 py-2.5 font-mono text-mono-sm tabular-nums">{row.m.marks_obtained} / {row.m.max_marks}</td>
@@ -1615,7 +1615,7 @@ export function AdminPortal() {
                 return (
                   <Card key={a.id} className="p-4 flex flex-col gap-2">
                     <div className="flex items-center justify-between gap-2">
-                      <Badge tone="primary" mono>{proj?.project_code ?? tm?.team_code}</Badge>
+                      <Badge tone="primary" mono>{tm?.final_team_id ?? tm?.team_code}</Badge>
                       <Badge tone={a.status === 'present' ? 'success' : a.status === 'absent' ? 'error' : 'warning'}>{a.status}</Badge>
                     </div>
                     <p className="font-label text-body-sm font-bold text-on-surface">{stu?.student.student_name}</p>
@@ -1629,7 +1629,7 @@ export function AdminPortal() {
               <table className="w-full text-left border-collapse">
                 <thead className="bg-surface-canvas border-b border-outline-subtle">
                   <tr>
-                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Final Project ID</th>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Team ID</th>
                     <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Stage</th>
                     <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Student</th>
                     <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Date</th>
@@ -1644,7 +1644,7 @@ export function AdminPortal() {
                     const stu = students.find((s) => s.student.id === a.student_id);
                     return (
                       <tr key={a.id}>
-                        <td className="px-4 py-2.5 font-mono text-[11px] text-primary">{proj?.project_code ?? tm?.team_code}</td>
+                        <td className="px-4 py-2.5 font-mono text-[11px] text-primary">{tm?.final_team_id ?? tm?.team_code}</td>
                         <td className="px-4 py-2.5 font-body text-[12px]">{stg?.name}</td>
                         <td className="px-4 py-2.5 font-body text-[12px]">{stu?.student.student_name} ({stu?.student.roll_number})</td>
                         <td className="px-4 py-2.5 font-body text-[12px] tabular-nums">{formatDate(a.review_date)}</td>
@@ -1702,7 +1702,7 @@ export function AdminPortal() {
           }
           const revBucket = reviewerMap.get(revKey)!;
 
-          const teamLabel = tm?.project?.project_code ?? tm?.team.team_code ?? sub.team_id;
+          const teamLabel = tm?.team.final_team_id ?? tm?.team.team_code ?? sub.team_id;
           const teamName = tm?.team.team_name ?? 'Team';
           if (!revBucket.teams.has(sub.team_id)) {
             revBucket.teams.set(sub.team_id, { teamId: sub.team_id, teamLabel, teamName, stages: new Map() });
@@ -1744,7 +1744,7 @@ export function AdminPortal() {
               const rev = tm?.reviewer ?? (tm?.team.assigned_reviewer_id ? db.reviewers.find((r) => r.id === tm.team.assigned_reviewer_id) ?? null : null);
               const stg = stages.find((s) => s.id === sub.stage_id);
               const revFolder = cleanSegment(rev ? `${rev.faculty_name} (${rev.faculty_id})` : 'Unassigned Reviewer');
-              const teamFolder = cleanSegment(tm?.project?.project_code ?? tm?.team.team_code ?? sub.team_id);
+              const teamFolder = cleanSegment(tm?.team.final_team_id ?? tm?.team.team_code ?? sub.team_id);
               const reviewFolder = cleanSegment(stg?.name ?? 'Review');
               const fileName = cleanSegment(sub.file_name);
 
@@ -1801,7 +1801,7 @@ export function AdminPortal() {
           try {
             const cols = [
               { header: 'Reviewer', key: 'reviewer' },
-              { header: 'Team / Project ID', key: 'team_id' },
+              { header: 'Team ID', key: 'team_id' },
               { header: 'Team Name', key: 'team_name' },
               { header: 'Published Review', key: 'stage' },
               { header: 'Document Type', key: 'doc_type' },
@@ -1819,7 +1819,7 @@ export function AdminPortal() {
               if (!resolved.available) missingCount++;
               exportRows.push({
                 reviewer: rev ? `${rev.faculty_name} (${rev.faculty_id})` : 'Unassigned',
-                team_id: tm?.project?.project_code ?? tm?.team.team_code ?? '—',
+                team_id: tm?.team.final_team_id ?? tm?.team.team_code ?? '—',
                 team_name: tm?.team.team_name ?? '—',
                 stage: stg?.name ?? '—',
                 doc_type: sub.document_label,
@@ -1858,7 +1858,7 @@ export function AdminPortal() {
             <SectionHeader
               eyebrow="Reviewer-Wise Signed Review Sheets"
               title={`Document Management (${filteredSubs.length})`}
-              subtitle="Organized by Reviewer → Team / Project ID → Published Review → Uploaded PDFs."
+              subtitle="Organized by Reviewer → Team ID → Published Review → Uploaded PDFs."
               actions={
                 <>
                   <select value={docRevFilter} onChange={(e) => setDocRevFilter(e.target.value)} className="w-full sm:w-auto px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
@@ -2004,7 +2004,7 @@ export function AdminPortal() {
           <SectionHeader
             eyebrow="Exports"
             title="Reports & Analytics"
-            subtitle="All 7 reports include Final Project ID, Team ID, and exact rubric breakdown."
+            subtitle="All 7 reports include Team ID, Team ID, and exact rubric breakdown."
             actions={<ViewToggle mode={repViewMode} onChange={setRepViewMode} />}
           />
           {repViewMode === 'card' ? (
@@ -2136,7 +2136,7 @@ export function AdminPortal() {
         </form>
       </Modal>
 
-      <Modal open={Boolean(viewingStudent)} onClose={() => setViewingStudent(null)} title={viewingStudent?.student.student_name ?? ''} subtitle={`${viewingStudent?.student.roll_number ?? ''} • ${viewingStudent?.project?.project_code ?? 'No Project ID'}`}>
+      <Modal open={Boolean(viewingStudent)} onClose={() => setViewingStudent(null)} title={viewingStudent?.student.student_name ?? ''} subtitle={`${viewingStudent?.student.roll_number ?? ''} • ${viewingStudent?.team?.final_team_id ?? viewingStudent?.team?.team_code ?? 'No Team'}`}>
         {viewingStudent && (
           <div className="flex flex-col gap-3">
             <p className="font-body text-body-sm text-on-surface-muted">
@@ -2167,7 +2167,7 @@ export function AdminPortal() {
         open={Boolean(managingTeam)}
         onClose={() => setManagingTeamId(null)}
         title={`Manage Team: ${managingTeam?.team.team_name ?? ''} (${managingTeam?.team.team_code ?? ''})`}
-        subtitle={managingTeam?.project ? `Final Project ID: ${managingTeam.project.project_code}` : 'Project Not Created Yet'}
+        subtitle={`Team ID: ${managingTeam?.team.final_team_id ?? managingTeam?.team.team_code ?? '—'}`}
         maxWidth="max-w-2xl"
       >
         {managingTeam && (
@@ -2246,7 +2246,7 @@ export function AdminPortal() {
 
             <div className="flex flex-col gap-2 pt-3 border-t border-outline-subtle">
               <h3 className="font-headline text-title-md text-on-surface">
-                {managingTeam.project ? `Project Details (${managingTeam.project.project_code})` : 'Create Project for Team'}
+                {managingTeam.project ? `Project Details (${managingTeam.team.final_team_id ?? managingTeam.team.team_code})` : 'Create Project for Team'}
               </h3>
               <input placeholder="Project Title" value={editProjTitle} onChange={(e) => setEditProjTitle(e.target.value)} className={INPUT_CLS} />
               <textarea rows={2} placeholder="Project Description" value={editProjDesc} onChange={(e) => setEditProjDesc(e.target.value)} className={INPUT_CLS} />
@@ -2259,8 +2259,8 @@ export function AdminPortal() {
                       await updateProjectDetails(session, managingTeam.team.id, { title: editProjTitle, description: editProjDesc, abstract: editProjAbstract });
                       notify('Project details updated.', 'success');
                     } else {
-                      const res = await createProject(session, managingTeam.team.id, { title: editProjTitle, description: editProjDesc, abstract: editProjAbstract });
-                      notify(`Project created! Final Project ID: ${res.project_code}`, 'success');
+                      await createProject(session, managingTeam.team.id, { title: editProjTitle, description: editProjDesc, abstract: editProjAbstract });
+                      notify(`Project created for Team ${managingTeam.team.final_team_id ?? managingTeam.team.team_code}!`, 'success');
                     }
                     await refresh();
                   } catch (err) {

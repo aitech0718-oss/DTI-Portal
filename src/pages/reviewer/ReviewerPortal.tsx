@@ -640,7 +640,7 @@ export function ReviewerPortal() {
 
   const exportReviewerMarks = (format: 'pdf' | 'excel') => {
     const columns = [
-      { header: 'Final Project ID', key: 'project_code' },
+      { header: 'Team ID', key: 'project_code' },
       { header: 'Team Name', key: 'team_name' },
       { header: 'Roll Number', key: 'roll_no' },
       { header: 'Student Name', key: 'name' },
@@ -662,7 +662,7 @@ export function ReviewerPortal() {
             .join(', ')
         : '';
       return {
-        project_code: proj?.project_code ?? 'Not Created',
+        project_code: tm?.final_team_id ?? tm?.team_code ?? 'Not Created',
         team_name: tm?.team_name ?? '—',
         roll_no: stu?.roll_number ?? '—',
         name: stu?.student_name ?? '—',
@@ -801,7 +801,7 @@ export function ReviewerPortal() {
                     <div key={sub.id} className="p-3 rounded-md bg-surface-canvas border border-outline-subtle flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <p className="font-mono text-[11px] font-semibold text-primary truncate">
-                          {proj?.project_code ?? tm?.team_name ?? 'Project Pending'} • {stg?.name}
+                          {tm?.final_team_id ?? tm?.team_code ?? 'No Team'} • {stg?.name}
                         </p>
                         <p className="font-body text-[12px] text-on-surface-muted truncate">{tm?.team_name}</p>
                       </div>
@@ -879,7 +879,7 @@ export function ReviewerPortal() {
                   <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-outline-subtle">
                     <Badge tone="neutral">{s.student.bucket || 'IT'}</Badge>
                     {s.team ? <Badge tone="primary">{s.team.team_name}</Badge> : <Badge tone="warning">No Team</Badge>}
-                    {s.project && <Badge tone="success" mono>{s.project.project_code}</Badge>}
+                    {s.team?.final_team_id && <Badge tone="primary" mono>{s.team.final_team_id}</Badge>}
                   </div>
                 </Card>
               ))}
@@ -908,7 +908,7 @@ export function ReviewerPortal() {
                       <td className="px-4 py-2.5">
                         <div className="flex flex-wrap gap-1">
                           {s.team ? <Badge tone="primary">{s.team.team_name}</Badge> : <Badge tone="neutral">No Team</Badge>}
-                          {s.project && <Badge tone="success" mono>{s.project.project_code}</Badge>}
+                          {s.team?.final_team_id && <Badge tone="primary" mono>{s.team.final_team_id}</Badge>}
                         </div>
                       </td>
                       <td className="px-4 py-2.5">
@@ -932,7 +932,7 @@ export function ReviewerPortal() {
           <SectionHeader
             eyebrow="Assigned Teams & Projects"
             title={`My Teams (${assignedTeams.length})`}
-            subtitle="Search by Final Project ID (e.g., DTI-2027-001), Project Title, Team Name, or Roll Number."
+            subtitle="Search by Team ID (e.g., DTI-2027-001), Project Title, Team Name, or Roll Number."
             actions={
               <>
                 <div className="relative w-full sm:w-64">
@@ -973,7 +973,7 @@ export function ReviewerPortal() {
                   <div className="flex flex-col gap-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-outline-subtle">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge tone={t.project ? 'success' : 'warning'} mono>{t.project?.project_code ?? 'No Project ID'}</Badge>
+                        <Badge tone={t.project ? 'success' : 'warning'} mono>{t.team.final_team_id ?? t.team.team_code}</Badge>
                         {t.team.final_team_id && <Badge tone="primary" mono>{t.team.final_team_id}</Badge>}
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1052,7 +1052,7 @@ export function ReviewerPortal() {
               <table className="w-full text-left border-collapse">
                 <thead className="bg-surface-canvas border-b border-outline-subtle">
                   <tr>
-                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Final Project ID</th>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Team ID</th>
                     <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Team Name</th>
                     <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Project Title</th>
                     <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Members</th>
@@ -1065,7 +1065,7 @@ export function ReviewerPortal() {
                     <tr key={t.team.id}>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {t.project ? (
-                          <Badge tone="success" mono>{t.project.project_code}</Badge>
+                          <Badge tone="primary" mono>{t.team.final_team_id ?? t.team.team_code}</Badge>
                         ) : (
                           <Badge tone="warning">Project Not Created</Badge>
                         )}
@@ -1359,7 +1359,7 @@ export function ReviewerPortal() {
                           return (
                             <tr key={h.id}>
                               <td className="px-4 py-2.5 font-body text-[12px] tabular-nums text-on-surface-muted whitespace-nowrap">{formatDateTime(h.changed_at)}</td>
-                              <td className="px-4 py-2.5 font-mono text-[11px] text-primary whitespace-nowrap">{proj?.project_code ?? tm?.team_name ?? 'Project Pending'} • {stg?.name}</td>
+                              <td className="px-4 py-2.5 font-mono text-[11px] text-primary whitespace-nowrap">{tm?.final_team_id ?? tm?.team_code ?? 'No Team'} • {stg?.name}</td>
                               <td className="px-4 py-2.5 font-body text-[12px]">{stu?.student_name} ({stu?.roll_number})</td>
                               <td className="px-4 py-2.5 font-mono text-mono-sm">{h.previous_marks ?? '—'} → <strong>{h.new_marks}</strong></td>
                               <td className="px-4 py-2.5 font-body text-[12px] text-on-surface-muted">{h.change_reason}</td>
@@ -1402,7 +1402,7 @@ export function ReviewerPortal() {
                             type="search"
                             value={evalTeamSearch}
                             onChange={(e) => setEvalTeamSearch(e.target.value)}
-                            placeholder="Filter by Project ID or Team..."
+                            placeholder="Filter by Team ID or Team..."
                             className={`${INPUT_CLS} pl-8 py-1 text-[12px]`}
                           />
                         </div>
@@ -1423,7 +1423,7 @@ export function ReviewerPortal() {
                             }`}
                           >
                             <p className="font-mono text-[11px] font-semibold text-primary">
-                              {t.project?.project_code ?? 'Project Pending'}
+                              {t.team.final_team_id ?? t.team.team_code}
                             </p>
                             <p className="font-headline text-title-md text-on-surface mt-0.5 truncate">
                               {t.team.team_name}
@@ -1760,7 +1760,7 @@ export function ReviewerPortal() {
                     return (
                       <Card key={sub.id} className="p-4 flex flex-col gap-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <Badge tone="primary" mono>{proj?.project_code ?? tm?.team_name ?? 'Project Pending'} • {stg?.name}</Badge>
+                          <Badge tone="primary" mono>{tm?.final_team_id ?? tm?.team_code ?? 'No Team'} • {stg?.name}</Badge>
                           <Badge tone={sub.status === 'verified' ? 'success' : sub.status === 'resubmission_requested' ? 'error' : 'warning'}>
                             {sub.status.replace(/_/g, ' ')}
                           </Badge>
@@ -1793,7 +1793,7 @@ export function ReviewerPortal() {
                     return (
                       <Card key={i.id} className="p-4 flex flex-col gap-2">
                         <div className="flex items-center justify-between gap-2">
-                          <Badge tone="primary" mono>{proj?.project_code ?? tm?.team_name ?? 'ALL'}</Badge>
+                          <Badge tone="primary" mono>{tm?.final_team_id ?? tm?.team_code ?? 'ALL'}</Badge>
                           <Badge tone={i.is_acknowledged ? 'success' : 'warning'}>{i.is_acknowledged ? 'Acknowledged' : 'Pending'}</Badge>
                         </div>
                         <p className="font-headline text-title-md text-on-surface">{i.title}</p>
@@ -1852,7 +1852,7 @@ export function ReviewerPortal() {
               evaluation: ev,
               mark,
               sectionLabel: sec,
-              teamDisplay: proj?.project_code ?? s.team?.team_name ?? 'No Team',
+              teamDisplay: s.team?.final_team_id ?? s.team?.team_code ?? 'No Team',
             };
           })
           .filter((r) => {
@@ -1877,7 +1877,7 @@ export function ReviewerPortal() {
         const exportOverview = (format: 'excel' | 'pdf') => {
           if (!activeStage) return;
           const cols = [
-            { header: 'Team / Project ID', key: 'team' },
+            { header: 'Team ID', key: 'team' },
             { header: 'Student', key: 'student' },
             { header: 'Reg No', key: 'reg_no' },
             { header: 'Assigned Reviewer', key: 'reviewer' },
@@ -2161,12 +2161,12 @@ export function ReviewerPortal() {
             ? assignedStudents.map((s) => ({
                 student: s.student,
                 teamId: s.team?.id ?? '',
-                teamLabel: s.project?.project_code ?? s.team?.team_name ?? 'No Team',
+                teamLabel: s.team?.final_team_id ?? s.team?.team_code ?? 'No Team',
               }))
             : (selectedAttTeam?.members ?? []).map((m) => ({
                 student: m.student,
                 teamId: selectedAttTeam?.team.id ?? '',
-                teamLabel: selectedAttTeam?.project?.project_code ?? selectedAttTeam?.team.team_name ?? '',
+                teamLabel: selectedAttTeam?.team.final_team_id ?? selectedAttTeam?.team.team_code ?? '',
               }));
 
         const saveableTargets = targetStudents.filter((t) => Boolean(t.teamId));
@@ -2280,7 +2280,7 @@ export function ReviewerPortal() {
                     <select value={attTeamId} onChange={(e) => setAttTeamId(e.target.value)} className="w-full sm:w-auto px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
                       {assignedTeams.map((t) => (
                         <option key={t.team.id} value={t.team.id}>
-                          {t.project?.project_code ?? 'Project Pending'} • {t.team.team_name}
+                          {t.team.final_team_id ?? t.team.team_code} • {t.team.team_name}
                         </option>
                       ))}
                     </select>
@@ -2382,7 +2382,7 @@ export function ReviewerPortal() {
                       <Card key={t.team.id} className="p-4 sm:p-5 flex flex-col justify-between gap-3">
                         <div className="flex flex-col gap-2">
                           <div className="flex items-center justify-between gap-2">
-                            <Badge tone="primary" mono>{t.project?.project_code ?? 'Project Pending'}</Badge>
+                            <Badge tone="primary" mono>{t.team.final_team_id ?? t.team.team_code}</Badge>
                             <Badge tone={allMarked ? 'success' : isReviewDateToday ? 'primary' : 'warning'}>
                               {allMarked ? 'Saved' : isReviewDateToday ? 'Open Today' : 'Scheduled'}
                             </Badge>
@@ -2540,7 +2540,7 @@ export function ReviewerPortal() {
               <select value={insTeamId} onChange={(e) => setInsTeamId(e.target.value)} className={INPUT_CLS}>
                 <option value="ALL">All Assigned Teams</option>
                 {assignedTeams.map((t) => (
-                  <option key={t.team.id} value={t.team.id}>{t.project?.project_code ?? 'Project Pending'} — {t.team.team_name}</option>
+                  <option key={t.team.id} value={t.team.id}>{t.team.final_team_id ?? t.team.team_code} — {t.team.team_name}</option>
                 ))}
               </select>
               <input type="text" required value={insTitle} onChange={(e) => setInsTitle(e.target.value)} placeholder="Instruction Title" className={INPUT_CLS} />
@@ -2570,7 +2570,7 @@ export function ReviewerPortal() {
                     <Card key={i.id} className="p-4 sm:p-5 flex flex-col justify-between gap-3">
                       <div className="flex flex-col gap-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <Badge tone="primary" mono>{proj?.project_code ?? tm?.team_name ?? 'ALL'}</Badge>
+                          <Badge tone="primary" mono>{tm?.final_team_id ?? tm?.team_code ?? 'ALL'}</Badge>
                           <div className="flex items-center gap-1.5">
                             <Badge tone={i.priority === 'urgent' ? 'error' : i.priority === 'high' ? 'warning' : 'neutral'}>{i.priority}</Badge>
                             <Badge tone={i.is_acknowledged ? 'success' : 'warning'}>{i.is_acknowledged ? 'Acknowledged' : 'Pending'}</Badge>
@@ -2606,7 +2606,7 @@ export function ReviewerPortal() {
                       const proj = db.projects.find((p) => p.team_id === i.team_id);
                       return (
                         <tr key={i.id}>
-                          <td className="px-4 py-2.5 font-mono text-[11px] text-primary">{proj?.project_code ?? tm?.team_name ?? 'ALL'}</td>
+                          <td className="px-4 py-2.5 font-mono text-[11px] text-primary">{tm?.final_team_id ?? tm?.team_code ?? 'ALL'}</td>
                           <td className="px-4 py-2.5 font-label text-body-sm text-on-surface">{i.title}</td>
                           <td className="px-4 py-2.5 font-body text-[12px] tabular-nums">{formatDate(i.due_date)}</td>
                           <td className="px-4 py-2.5"><Badge tone={i.is_acknowledged ? 'success' : 'warning'}>{i.is_acknowledged ? 'Acknowledged' : 'Pending'}</Badge></td>
@@ -2654,7 +2654,7 @@ export function ReviewerPortal() {
               <select value={tskTeamId} onChange={(e) => setTskTeamId(e.target.value)} className={INPUT_CLS}>
                 <option value="">Select Team</option>
                 {assignedTeams.map((t) => (
-                  <option key={t.team.id} value={t.team.id}>{t.project?.project_code ?? 'Project Pending'} — {t.team.team_name}</option>
+                  <option key={t.team.id} value={t.team.id}>{t.team.final_team_id ?? t.team.team_code} — {t.team.team_name}</option>
                 ))}
               </select>
               <input type="text" required value={tskTitle} onChange={(e) => setTskTitle(e.target.value)} placeholder="Task Title" className={INPUT_CLS} />
@@ -2684,7 +2684,7 @@ export function ReviewerPortal() {
                     <Card key={t.id} className="p-4 sm:p-5 flex flex-col justify-between gap-3">
                       <div className="flex flex-col gap-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <Badge tone="primary" mono>{proj?.project_code ?? tm?.team_name ?? 'Project Pending'}</Badge>
+                          <Badge tone="primary" mono>{tm?.final_team_id ?? tm?.team_code ?? 'No Team'}</Badge>
                           <div className="flex items-center gap-1.5">
                             <Badge tone={t.priority === 'urgent' ? 'error' : t.priority === 'high' ? 'warning' : 'neutral'}>{t.priority}</Badge>
                             <Badge tone={t.status === 'completed' ? 'success' : t.status === 'in_progress' ? 'warning' : 'neutral'}>
@@ -2722,7 +2722,7 @@ export function ReviewerPortal() {
                       const proj = db.projects.find((p) => p.team_id === t.team_id);
                       return (
                         <tr key={t.id}>
-                          <td className="px-4 py-2.5 font-mono text-[11px] text-primary">{proj?.project_code ?? tm?.team_name ?? 'Project Pending'}</td>
+                          <td className="px-4 py-2.5 font-mono text-[11px] text-primary">{tm?.final_team_id ?? tm?.team_code ?? 'No Team'}</td>
                           <td className="px-4 py-2.5 font-label text-body-sm text-on-surface">{t.title}</td>
                           <td className="px-4 py-2.5 font-body text-[12px] tabular-nums">{formatDate(t.due_date)}</td>
                           <td className="px-4 py-2.5"><Badge tone={t.status === 'completed' ? 'success' : t.status === 'in_progress' ? 'warning' : 'neutral'}>{t.status.replace('_', ' ')}</Badge></td>
@@ -2761,7 +2761,7 @@ export function ReviewerPortal() {
               : t.members[0]?.student.bucket || 'IT';
             return {
               teamData: t,
-              teamDisplay: t.project?.project_code ?? t.team.team_name,
+              teamDisplay: t.team.final_team_id ?? t.team.team_code,
               reviewerName: t.reviewer?.faculty_name ?? myReviewer?.faculty_name ?? '—',
               sectionLabel: sec,
               docMap,
@@ -2820,7 +2820,7 @@ export function ReviewerPortal() {
             const revFolder = cleanSegment(myReviewer ? `${myReviewer.faculty_name} (${myReviewer.faculty_id})` : 'Reviewer');
             for (const sub of filteredStageSubs) {
               const tm = assignedTeams.find((t) => t.team.id === sub.team_id);
-              const teamFolder = cleanSegment(tm?.project?.project_code ?? tm?.team.final_team_id ?? tm?.team.team_name ?? sub.team_id);
+              const teamFolder = cleanSegment(tm?.team.final_team_id ?? tm?.team.team_code ?? sub.team_id);
               const reviewFolder = cleanSegment(activeSubStage?.name ?? 'Review');
               const fileName = cleanSegment(sub.file_name);
               const resolved = await resolveSubmissionForExport(sub.file_path, getSubmissionExportUrl, true);
@@ -2870,7 +2870,7 @@ export function ReviewerPortal() {
           try {
             const cols = [
               { header: 'Reviewer', key: 'reviewer' },
-              { header: 'Team / Project ID', key: 'team_id' },
+              { header: 'Team ID', key: 'team_id' },
               { header: 'Team Name', key: 'team_name' },
               { header: 'Published Review', key: 'stage' },
               { header: 'Document Type', key: 'doc_type' },
@@ -2886,7 +2886,7 @@ export function ReviewerPortal() {
               if (!resolved.available) missingCount++;
               exportRows.push({
                 reviewer: myReviewer ? `${myReviewer.faculty_name} (${myReviewer.faculty_id})` : 'Reviewer',
-                team_id: tm?.project?.project_code ?? tm?.team.final_team_id ?? '—',
+                team_id: tm?.team.final_team_id ?? tm?.team.team_code ?? '—',
                 team_name: tm?.team.team_name ?? '—',
                 stage: activeSubStage.name,
                 doc_type: sub.document_label,
@@ -3237,7 +3237,7 @@ export function ReviewerPortal() {
                     return (
                       <tr key={h.id}>
                         <td className="px-4 py-2.5 font-body text-[12px] tabular-nums text-on-surface-muted whitespace-nowrap">{formatDateTime(h.changed_at)}</td>
-                        <td className="px-4 py-2.5 font-mono text-[11px] text-primary whitespace-nowrap">{proj?.project_code ?? tm?.team_name ?? 'Project Pending'} • {stg?.name}</td>
+                        <td className="px-4 py-2.5 font-mono text-[11px] text-primary whitespace-nowrap">{tm?.final_team_id ?? tm?.team_code ?? 'No Team'} • {stg?.name}</td>
                         <td className="px-4 py-2.5 font-body text-[12px]">{stu?.student_name} ({stu?.roll_number})</td>
                         <td className="px-4 py-2.5 font-mono text-mono-sm">{h.previous_marks ?? '—'} → <strong>{h.new_marks}</strong></td>
                         <td className="px-4 py-2.5 font-body text-[12px] text-on-surface-muted">{h.change_reason}</td>
@@ -3258,7 +3258,7 @@ export function ReviewerPortal() {
                 return (
                   <Card key={h.id} className="p-4 flex flex-col gap-2">
                     <div className="flex items-center justify-between gap-2">
-                      <Badge tone="primary" mono>{proj?.project_code ?? tm?.team_name ?? 'Project Pending'} • {stg?.name}</Badge>
+                      <Badge tone="primary" mono>{tm?.final_team_id ?? tm?.team_code ?? 'No Team'} • {stg?.name}</Badge>
                       <span className="font-mono text-mono-sm">{h.previous_marks ?? '—'} → <strong>{h.new_marks}</strong></span>
                     </div>
                     <p className="font-label text-body-sm text-on-surface">{stu?.student_name} ({stu?.roll_number})</p>
@@ -3283,7 +3283,7 @@ export function ReviewerPortal() {
         open={viewingEvalModal && Boolean(selectedEvalTeam) && Boolean(selectedEvalStage)}
         onClose={() => setViewingEvalModal(false)}
         title={`${selectedEvalStage?.name ?? ''} Breakdown — ${selectedEvalTeam?.team.team_name ?? ''}`}
-        subtitle={selectedEvalTeam?.project ? `Final Project ID: ${selectedEvalTeam.project.project_code}` : `Team: ${selectedEvalTeam?.team.team_name ?? ''} (Project Pending)`}
+        subtitle={`Team ID: ${selectedEvalTeam?.team.final_team_id ?? selectedEvalTeam?.team.team_code ?? ""}`}
         maxWidth="max-w-2xl"
       >
         {selectedEvalTeam && selectedEvalStage && (
@@ -3319,7 +3319,7 @@ export function ReviewerPortal() {
         open={Boolean(viewingTeam)}
         onClose={() => setViewingTeam(null)}
         title={viewingTeam?.project?.title ?? viewingTeam?.team.team_name ?? 'Team Details'}
-        subtitle={viewingTeam ? `Team: ${viewingTeam.team.team_name} • Project ID: ${viewingTeam.project?.project_code ?? 'Not Created'}` : ''}
+        subtitle={viewingTeam ? `Team: ${viewingTeam.team.team_name} • Team ID: ${viewingTeam.team.final_team_id ?? viewingTeam.team.team_code}` : ''}
         maxWidth="max-w-2xl"
       >
         {viewingTeam && (
@@ -3329,7 +3329,7 @@ export function ReviewerPortal() {
                 <Badge tone="primary" mono>Original Team ID: {viewingTeam.team.final_team_id}</Badge>
               )}
               {viewingTeam.project ? (
-                <Badge tone="success" mono>Final Project ID: {viewingTeam.project.project_code}</Badge>
+                <Badge tone="primary" mono>Team ID: {viewingTeam.team.final_team_id ?? viewingTeam.team.team_code}</Badge>
               ) : (
                 <Badge tone="warning">Project Not Created</Badge>
               )}
@@ -3379,7 +3379,7 @@ export function ReviewerPortal() {
                         type="text"
                         value={projectRemarks}
                         onChange={(e) => setProjectRemarks(e.target.value)}
-                        placeholder="Optional verification remarks or revision feedback..."
+                        placeholder="Verification remarks (required if rejecting)..."
                         className={INPUT_CLS}
                       />
                       <div className="flex flex-wrap gap-2 justify-end">
@@ -3387,13 +3387,17 @@ export function ReviewerPortal() {
                           type="button"
                           disabled={verifyingProjectId === viewingTeam.project.id}
                           onClick={async () => {
+                            if (!projectRemarks.trim()) {
+                              notify('Please enter rejection comments/remarks before rejecting.', 'error');
+                              return;
+                            }
                             setVerifyingProjectId(viewingTeam.project!.id);
                             try {
                               await reviewProjectRequest(viewingTeam.project!.id, 'rejected', projectRemarks);
                               setProjectRemarks('');
                               setViewingTeam(null);
                               await refresh();
-                              notify('Revision requested for project.', 'info');
+                              notify('Revision requested for project with your remarks.', 'info');
                             } catch (err) {
                               notify(err instanceof Error ? err.message : 'Action failed.', 'error');
                             } finally {
@@ -3402,7 +3406,7 @@ export function ReviewerPortal() {
                           }}
                           className="px-3.5 py-1.5 rounded-full bg-error-container text-error font-label text-[11px]"
                         >
-                          Request Revision
+                          Reject &amp; Request Revision
                         </button>
                         <button
                           type="button"
@@ -3414,7 +3418,7 @@ export function ReviewerPortal() {
                               setProjectRemarks('');
                               setViewingTeam(null);
                               await refresh();
-                              notify(`Confirmed project ${viewingTeam.project!.project_code}!`, 'success');
+                              notify(`Confirmed project for ${viewingTeam.team.team_name}!`, 'success');
                             } catch (err) {
                               notify(err instanceof Error ? err.message : 'Verification failed.', 'error');
                             } finally {

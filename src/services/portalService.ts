@@ -483,6 +483,29 @@ export async function updateProjectDetails(
       abstract: updatedProj.abstract ?? '',
       remarks: 'Team leader requested project verification with updated details.',
     });
+
+    const { data: teamRow } = await supabase
+      .from('teams')
+      .select('team_name, team_code, final_team_id, assigned_reviewer_id')
+      .eq('id', teamId)
+      .maybeSingle();
+    if (teamRow?.assigned_reviewer_id) {
+      const { data: revRow } = await supabase
+        .from('reviewers')
+        .select('auth_user_id')
+        .eq('id', teamRow.assigned_reviewer_id)
+        .maybeSingle();
+      if (revRow?.auth_user_id) {
+        await supabase.from('notifications').insert({
+          user_id: revRow.auth_user_id,
+          title: 'Project Verification Request Received',
+          message: `Team ${teamRow.team_name} (${teamRow.final_team_id ?? teamRow.team_code}) submitted "${updatedProj.title}" for verification.`,
+          type: 'project_request',
+          target_view: 'teams',
+          target_record_id: teamId,
+        });
+      }
+    }
   }
 
   await logAuditEvent(

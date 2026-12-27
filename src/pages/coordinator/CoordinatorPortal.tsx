@@ -321,7 +321,7 @@ export function CoordinatorPortal() {
             title={`Teams & Projects (${filteredTeams.length})`}
             actions={
               <>
-                <input type="search" value={teamSearch} onChange={(e) => setTeamSearch(e.target.value)} placeholder="Search team, project ID..." className={`${INPUT_CLS} w-full sm:w-56 py-1.5`} />
+                <input type="search" value={teamSearch} onChange={(e) => setTeamSearch(e.target.value)} placeholder="Search team, team ID..." className={`${INPUT_CLS} w-full sm:w-56 py-1.5`} />
                 <select value={teamStatusFilter} onChange={(e) => setTeamStatusFilter(e.target.value)} className="px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
                   <option value="ALL">All Statuses</option>
                   <option value="Finalized">Finalized</option>
@@ -341,7 +341,7 @@ export function CoordinatorPortal() {
                 <div className="flex flex-col gap-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-outline-subtle">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge tone={t.project ? 'success' : 'warning'} mono>{t.project?.project_code ?? 'No Project ID'}</Badge>
+                      <Badge tone={t.project ? 'success' : 'warning'} mono>{t.team.final_team_id ?? t.team.team_code}</Badge>
                       {t.team.final_team_id && <Badge tone="primary" mono>{t.team.final_team_id}</Badge>}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -452,7 +452,7 @@ export function CoordinatorPortal() {
             return {
               student: s.student,
               reviewer: s.reviewer,
-              teamDisplay: s.project?.project_code ?? s.team?.team_name ?? 'No Team',
+              teamDisplay: s.team?.final_team_id ?? s.team?.team_code ?? 'No Team',
               mark,
             };
           })
@@ -469,7 +469,7 @@ export function CoordinatorPortal() {
 
         const exportOverview = (format: 'excel' | 'pdf') => {
           const cols = [
-            { header: 'Team / Project ID', key: 'team' },
+            { header: 'Team ID', key: 'team' },
             { header: 'Student', key: 'student' },
             { header: 'Reg No', key: 'reg_no' },
             { header: 'Reviewer', key: 'reviewer' },
@@ -695,7 +695,7 @@ export function CoordinatorPortal() {
           }
           const revBucket = reviewerMap.get(revKey)!;
 
-          const teamLabel = tm?.project?.project_code ?? tm?.team.final_team_id ?? tm?.team.team_code ?? sub.team_id;
+          const teamLabel = tm?.team.final_team_id ?? tm?.team.team_code ?? sub.team_id;
           const teamName = tm?.team.team_name ?? 'Team';
           if (!revBucket.teams.has(sub.team_id)) {
             revBucket.teams.set(sub.team_id, { teamId: sub.team_id, teamLabel, teamName, stages: new Map() });
@@ -736,7 +736,7 @@ export function CoordinatorPortal() {
               const rev = tm?.reviewer ?? (tm?.team.assigned_reviewer_id ? db.reviewers.find((r) => r.id === tm.team.assigned_reviewer_id) ?? null : null);
               const stg = stages.find((s) => s.id === sub.stage_id);
               const revFolder = cleanSegment(rev ? `${rev.faculty_name} (${rev.faculty_id})` : 'Unassigned Reviewer');
-              const teamFolder = cleanSegment(tm?.project?.project_code ?? tm?.team.final_team_id ?? tm?.team.team_code ?? sub.team_id);
+              const teamFolder = cleanSegment(tm?.team.final_team_id ?? tm?.team.team_code ?? sub.team_id);
               const reviewFolder = cleanSegment(stg?.name ?? 'Review');
               const fileName = cleanSegment(sub.file_name);
               const resolved = await resolveSubmissionForExport(sub.file_path, getSubmissionExportUrl, true);
@@ -786,7 +786,7 @@ export function CoordinatorPortal() {
           try {
             const cols = [
               { header: 'Reviewer', key: 'reviewer' },
-              { header: 'Team / Project ID', key: 'team_id' },
+              { header: 'Team ID', key: 'team_id' },
               { header: 'Team Name', key: 'team_name' },
               { header: 'Published Review', key: 'stage' },
               { header: 'Document Type', key: 'doc_type' },
@@ -804,7 +804,7 @@ export function CoordinatorPortal() {
               if (!resolved.available) missingCount++;
               exportRows.push({
                 reviewer: rev ? `${rev.faculty_name} (${rev.faculty_id})` : 'Unassigned',
-                team_id: tm?.project?.project_code ?? tm?.team.final_team_id ?? '—',
+                team_id: tm?.team.final_team_id ?? tm?.team.team_code ?? '—',
                 team_name: tm?.team.team_name ?? '—',
                 stage: stg?.name ?? '—',
                 doc_type: sub.document_label,
@@ -843,7 +843,7 @@ export function CoordinatorPortal() {
             <SectionHeader
               eyebrow="Reviewer-Wise Signed Review Sheets"
               title={`Uploaded Files (${filteredSubs.length})`}
-              subtitle="Organized by Reviewer → Team / Project ID → Published Review → Uploaded PDFs."
+              subtitle="Organized by Reviewer → Team ID → Published Review → Uploaded PDFs."
               actions={
                 <>
                   <select value={reviewerFilter} onChange={(e) => setReviewerFilter(e.target.value)} className="w-full sm:w-auto px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
@@ -874,7 +874,7 @@ export function CoordinatorPortal() {
               type="search"
               value={subSearch}
               onChange={(e) => setSubSearch(e.target.value)}
-              placeholder="Search file name, team, project ID, or reviewer..."
+              placeholder="Search file name, team, team ID, or reviewer..."
               className={`${INPUT_CLS} rounded-full`}
             />
 
@@ -986,7 +986,7 @@ export function CoordinatorPortal() {
         open={Boolean(viewingTeam)}
         onClose={() => setViewingTeam(null)}
         title={viewingTeam?.project?.title ?? viewingTeam?.team.team_name ?? 'Team Details'}
-        subtitle={viewingTeam ? `Team: ${viewingTeam.team.team_name} • Project ID: ${viewingTeam.project?.project_code ?? 'Not Created'}` : ''}
+        subtitle={viewingTeam ? `Team: ${viewingTeam.team.team_name} • Team ID: ${viewingTeam.team.final_team_id ?? viewingTeam.team.team_code}` : ''}
         maxWidth="max-w-2xl"
       >
         {viewingTeam && (

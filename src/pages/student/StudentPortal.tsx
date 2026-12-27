@@ -368,7 +368,7 @@ export function StudentPortal() {
       notify(
         asDraft
           ? 'Project saved as draft. Submit for verification when ready!'
-          : `Project submitted for reviewer verification! Final Project ID: ${res.project_code}`,
+          : `Project submitted for reviewer verification (${myTeamData.team.final_team_id ?? myTeamData.team.team_code})!`,
         'success'
       );
     } catch (err) {
@@ -380,13 +380,23 @@ export function StudentPortal() {
 
   const handleOpenEditProject = (forceRequestVerify = false) => {
     if (!myTeamData?.project) return;
-    setEditTitle(myTeamData.project.title);
-    setEditDesc(myTeamData.project.description);
-    setEditAbstract(myTeamData.project.abstract ?? '');
-    setEditDomain(myTeamData.project.domain);
-    setEditType(myTeamData.project.project_type || 'Software');
-    setEditTheme(myTeamData.project.theme ?? '');
-    setEditRequestVerify(forceRequestVerify || myTeamData.project.verification_status === 'rejected');
+    const isRejected = myTeamData.project.verification_status === 'rejected';
+    if (isRejected) {
+      setEditTitle('');
+      setEditDesc('');
+      setEditAbstract('');
+      setEditDomain('');
+      setEditType('Software');
+      setEditTheme('');
+    } else {
+      setEditTitle(myTeamData.project.title);
+      setEditDesc(myTeamData.project.description);
+      setEditAbstract(myTeamData.project.abstract ?? '');
+      setEditDomain(myTeamData.project.domain);
+      setEditType(myTeamData.project.project_type || 'Software');
+      setEditTheme(myTeamData.project.theme ?? '');
+    }
+    setEditRequestVerify(forceRequestVerify || isRejected);
     setEditProjectOpen(true);
   };
 
@@ -555,13 +565,13 @@ export function StudentPortal() {
                   <>
                     <Badge tone="primary" mono>
                       {myTeamData.team.team_name}
-                      {!myTeamData.team.is_finalized ? ` (${myTeamData.team.team_code})` : ''}
+                      {myTeamData.team.final_team_id
+                        ? ` (${myTeamData.team.final_team_id})`
+                        : !myTeamData.team.is_finalized
+                        ? ` (${myTeamData.team.team_code})`
+                        : ''}
                     </Badge>
-                    {myTeamData.project ? (
-                      <Badge tone="success" mono>{myTeamData.project.project_code}</Badge>
-                    ) : (
-                      <Badge tone="warning">Project Not Created</Badge>
-                    )}
+                    {!myTeamData.project && <Badge tone="warning">Project Not Created</Badge>}
                   </>
                 ) : (
                   <Badge tone="warning">No Active Team Yet</Badge>
@@ -598,7 +608,7 @@ export function StudentPortal() {
               <div>
                 <p className="font-headline text-headline-md text-on-surface">{myTeamData?.projectStatus ?? 'No Team'}</p>
                 <p className="font-mono text-[11px] text-primary mt-0.5 truncate">
-                  {myTeamData?.project?.project_code ??
+                  {myTeamData?.team.final_team_id ??
                     (!myTeamData?.team.is_finalized ? myTeamData?.team.team_code : 'Team Finalized') ??
                     'Create team first'}
                 </p>
@@ -1091,11 +1101,8 @@ export function StudentPortal() {
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="flex flex-col gap-2 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    {myTeamData.project.verification_status !== 'draft' && (
-                      <Badge tone="success" mono>Final Project ID: {myTeamData.project.project_code}</Badge>
-                    )}
                     {myTeamData.team.final_team_id && (
-                      <Badge tone="primary" mono>Original Team ID: {myTeamData.team.final_team_id}</Badge>
+                      <Badge tone="primary" mono>Team ID: {myTeamData.team.final_team_id}</Badge>
                     )}
                     <Badge tone="neutral">{myTeamData.project.project_type || 'Software'}</Badge>
                     {myTeamData.project.theme && <Badge tone="primary">{myTeamData.project.theme}</Badge>}
@@ -1312,7 +1319,9 @@ export function StudentPortal() {
             <div>
               <Badge tone="warning">Project Not Created</Badge>
               <h1 className="font-headline text-headline-lg text-on-surface mt-1.5">Create Project</h1>
-              <p className="font-body text-body-sm text-on-surface-muted mt-0.5">A unique Final Project ID (e.g., DTI-2027-001) will be generated automatically.</p>
+              <p className="font-body text-body-sm text-on-surface-muted mt-0.5">
+                Submit your project details for reviewer verification{myTeamData.team.final_team_id ? ` under Team ID ${myTeamData.team.final_team_id}` : ''}.
+              </p>
             </div>
             <form onSubmit={handleCreateProject} className="flex flex-col gap-3.5">
               {creatingProject && <AppBrandLoader variant="verify" overlay />}
@@ -1373,7 +1382,7 @@ export function StudentPortal() {
           <SectionHeader
             eyebrow="Four-Stage Evaluation"
             title="Reviews, Marks Split-Up & Signed PDFs"
-            subtitle={`Roll No: ${myStudent?.roll_number ?? '—'}${myTeamData?.project ? ` • Final Project ID: ${myTeamData.project.project_code}` : ''}`}
+            subtitle={`Roll No: ${myStudent?.roll_number ?? '—'}${myTeamData?.team.final_team_id ? ` • Team ID: ${myTeamData.team.final_team_id}` : ''}`}
             actions={<ViewToggle mode={reviewsViewMode} onChange={setReviewsViewMode} />}
           />
           {publishedStageRows.length === 0 ? (
@@ -1703,10 +1712,21 @@ export function StudentPortal() {
       <Modal
         open={editProjectOpen}
         onClose={() => setEditProjectOpen(false)}
-        title={editRequestVerify ? 'Request Project Verification' : 'Edit Project Details'}
-        subtitle={`Final Project ID: ${myTeamData?.project?.project_code ?? ''}`}
+        title={
+          myTeamData?.project?.verification_status === 'rejected'
+            ? 'Submit New Project Idea for Verification'
+            : editRequestVerify
+            ? 'Request Project Verification'
+            : 'Edit Project Details'
+        }
+        subtitle={`Team ID: ${myTeamData?.team.final_team_id ?? myTeamData?.team.team_code ?? ''}`}
         maxWidth="max-w-2xl"
       >
+        {myTeamData?.project?.verification_status === 'rejected' && (
+          <div className="mb-3 p-3 rounded-xl bg-error-container/60 border border-error/25 text-[12px] text-error">
+            Your previous project idea was rejected. Please re-enter all project details cleanly before submitting for verification.
+          </div>
+        )}
         <form onSubmit={handleSaveProject} className="flex flex-col gap-3">
           <label className="flex flex-col gap-1">
             <span className="font-label text-[11px] uppercase text-on-surface-muted">Project Title *</span>
