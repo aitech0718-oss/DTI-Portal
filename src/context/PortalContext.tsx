@@ -135,7 +135,17 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           schema: 'public',
           table: 'maintenance_settings',
         },
-        () => {
+        (payload) => {
+          const row = payload.new as { is_enabled?: boolean; title?: string; message?: string } | undefined;
+          if (row && typeof row.is_enabled === 'boolean') {
+            const title = row.is_enabled
+              ? row.title || 'Maintenance Mode Active'
+              : 'Portal Access Restored';
+            const body = row.is_enabled
+              ? row.message || 'REC DTI Portal is undergoing maintenance.'
+              : 'Normal REC DTI Portal access has been restored.';
+            void showLocalNotification(title, body);
+          }
           setNowMs(Date.now());
           void refresh();
         }
