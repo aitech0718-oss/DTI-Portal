@@ -1113,21 +1113,25 @@ export function StudentPortal() {
                   )}
                 </div>
                 {myMembership?.is_leader ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button type="button" onClick={() => handleOpenEditProject(false)} className={BTN_OUTLINE}>
-                      <Edit3 className="w-4 h-4" /> Edit Details
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditProject(true)}
-                      className={myTeamData.project.verification_status === 'rejected' ? BTN_PRIMARY : BTN_SECONDARY}
-                    >
-                      <Send className="w-4 h-4" />{' '}
-                      {myTeamData.project.verification_status === 'rejected'
-                        ? 'Submit New Idea for Verification'
-                        : 'Request Verification'}
-                    </button>
-                  </div>
+                  myTeamData.project.verification_status === 'verified' ? (
+                    <Badge tone="success">Verified &amp; Locked</Badge>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button type="button" onClick={() => handleOpenEditProject(false)} className={BTN_OUTLINE}>
+                        <Edit3 className="w-4 h-4" /> Edit Details
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditProject(true)}
+                        className={myTeamData.project.verification_status === 'rejected' ? BTN_PRIMARY : BTN_SECONDARY}
+                      >
+                        <Send className="w-4 h-4" />{' '}
+                        {myTeamData.project.verification_status === 'rejected'
+                          ? 'Submit New Idea for Verification'
+                          : 'Request Verification'}
+                      </button>
+                    </div>
+                  )
                 ) : (
                   <Badge tone="neutral">View Only</Badge>
                 )}

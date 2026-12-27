@@ -193,6 +193,28 @@ export async function sendTestWebPush(): Promise<{ sent: number; failed: number 
   throw new Error('Please enable Push Notifications first.');
 }
 
+export async function showLocalNotification(title: string, body: string, url = '/'): Promise<void> {
+  if (typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') {
+    return;
+  }
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.ready;
+      await reg.showNotification(title, {
+        body,
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-192x192.png',
+        tag: `dti-${Date.now()}`,
+        data: { url },
+      });
+      return;
+    }
+    new Notification(title, { body, icon: '/pwa-192x192.png' });
+  } catch {
+    // ignore browser notification errors
+  }
+}
+
 export async function disableWebPush(): Promise<WebPushStatus> {
   localStorage.removeItem(LOCAL_PUSH_KEY);
   if ('serviceWorker' in navigator) {

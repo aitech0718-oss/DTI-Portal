@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { showLocalNotification } from '../lib/pwa';
 import {
   fetchPortalDatabase,
   getSubmissionPreviewUrl,
@@ -119,8 +120,11 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           filter: `user_id=eq.${session.auth_user_id}`,
         },
         (payload) => {
-          const title = (payload.new as { title?: string })?.title ?? 'New notification';
+          const row = payload.new as { title?: string; message?: string };
+          const title = row?.title ?? 'New notification';
+          const body = row?.message ?? 'You have a new update in REC DTI Portal.';
           notify(title, 'info');
+          void showLocalNotification(title, body);
           void refresh();
         }
       )
@@ -155,12 +159,54 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     };
   }, [session?.auth_user_id, notify, refresh]);
 
+  // Scheduled review reminder alert (once per session when a published review is scheduled today IST)
+  useEffect(() => {
+    if (!session || !db) return;
+    if (session.user.role !== 'student' && session.user.role !== 'reviewer') return;
+
+    const reviewerId =
+      session.user.role === 'reviewer'
+        ? session.reviewer?.id
+        : session.student?.reviewer_id;
+    if (!reviewerId) return;
+
+    const todayIST = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+
+    const reminderKey = `dti_review_reminded_${session.auth_user_id}_${todayIST}`;
+    try {
+      if (sessionStorage.getItem(reminderKey)) return;
+    } catch {
+      // ignore storage errors
+    }
+
+    const todaysSchedules = db.review_schedules.filter(
+      (s) => s.reviewer_id === reviewerId && s.status === 'published' && s.scheduled_date === todayIST
+    );
+    if (todaysSchedules.length === 0) return;
+
+    const stg = db.review_stages.find((st) => st.id === todaysSchedules[0].stage_id);
+    const title = `Scheduled Review Today: ${stg?.name ?? 'DTI Review'}`;
+    const msg = `${todaysSchedules[0].start_time} – ${todaysSchedules[0].end_time} • ${todaysSchedules[0].venue}`;
+    try {
+      sessionStorage.setItem(reminderKey, '1');
+    } catch {
+      // ignore
+    }
+    notify(`${title} (${msg})`, 'info');
+    void showLocalNotification(title, msg);
+  }, [session, db, notify]);
+
   const login = useCallback(async (identifier: string, password: string) => {
     clearPersistedPages();
     const sess = await signInWithIdentifier(identifier, password);
-    setSession(sess);
     const data = await fetchPortalDatabase();
     setDb(data);
+    setSession(sess);
     return sess;
   }, []);
 
