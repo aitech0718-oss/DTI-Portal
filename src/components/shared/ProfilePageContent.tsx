@@ -300,7 +300,7 @@ export function ProfilePage() {
             </button>
             <button
               type="button"
-              disabled={!pushStatus.supported || pushBusy || !pushStatus.subscribed}
+              disabled={!pushStatus.supported || pushBusy || (!pushStatus.subscribed && pushStatus.permission !== 'granted')}
               onClick={async () => {
                 setPushBusy(true);
                 try {
@@ -316,13 +316,13 @@ export function ProfilePage() {
                   setPushBusy(false);
                 }
               }}
-              className={BTN_OUTLINE}
+              className={`${BTN_OUTLINE} border-outline bg-white text-on-surface disabled:opacity-70 disabled:bg-surface-canvas disabled:text-on-surface-muted`}
             >
               Send Test Notification
             </button>
             <button
               type="button"
-              disabled={!pushStatus.supported || pushBusy || !pushStatus.subscribed}
+              disabled={!pushStatus.supported || pushBusy || (!pushStatus.subscribed && pushStatus.permission !== 'granted')}
               onClick={async () => {
                 setPushBusy(true);
                 try {
@@ -335,7 +335,7 @@ export function ProfilePage() {
                   setPushBusy(false);
                 }
               }}
-              className={BTN_OUTLINE}
+              className={`${BTN_OUTLINE} border-outline bg-white text-on-surface disabled:opacity-70 disabled:bg-surface-canvas disabled:text-on-surface-muted`}
             >
               Disable
             </button>

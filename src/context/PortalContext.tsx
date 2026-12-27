@@ -16,6 +16,7 @@ interface PortalContextValue {
   db: PortalDatabase | null;
   loading: boolean;
   error: string | null;
+  nowMs: number;
   isLiveSupabase: boolean;
   refresh: () => Promise<void>;
   login: (identifier: string, password: string) => Promise<AuthSession>;
@@ -45,6 +46,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const [db, setDb] = useState<PortalDatabase | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [pdfPreview, setPdfPreview] = useState<{ url: string; fileName: string } | null>(null);
 
@@ -97,11 +99,17 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Realtime notifications subscription
+  // Periodic clock tick so scheduled start & auto-restore update in real time
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Realtime notifications + maintenance sync across all dashboards & active PWA sessions
   useEffect(() => {
     if (!isSupabaseConfigured || !session?.auth_user_id) return;
     const channel = supabase
-      .channel(`notifications:${session.auth_user_id}`)
+      .channel(`portal-sync:${session.auth_user_id}`)
       .on(
         'postgres_changes',
         {
@@ -113,6 +121,30 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         (payload) => {
           const title = (payload.new as { title?: string })?.title ?? 'New notification';
           notify(title, 'info');
+          void refresh();
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'maintenance_settings',
+        },
+        () => {
+          setNowMs(Date.now());
+          void refresh();
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'maintenance_allowed_users',
+        },
+        () => {
+          setNowMs(Date.now());
           void refresh();
         }
       )
@@ -160,6 +192,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         db,
         loading,
         error,
+        nowMs,
         isLiveSupabase: isSupabaseConfigured,
         refresh,
         login,

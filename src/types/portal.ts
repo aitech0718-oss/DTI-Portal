@@ -364,6 +364,29 @@ export interface PortalSetting {
   updated_at: string;
 }
 
+export type MaintenanceActivationMode = 'immediate' | 'scheduled' | 'emergency';
+
+export interface MaintenanceSettings {
+  id: number;
+  is_enabled: boolean;
+  activation_mode: MaintenanceActivationMode;
+  title: string;
+  message: string;
+  start_at: string | null;
+  restoration_at: string | null;
+  auto_restore: boolean;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+export interface MaintenanceAllowedUser {
+  id: string;
+  auth_user_id: string;
+  expires_at: string | null;
+  granted_by: string | null;
+  created_at: string;
+}
+
 export interface PortalDatabase {
   profiles: Profile[];
   reviewers: Reviewer[];
@@ -388,6 +411,8 @@ export interface PortalDatabase {
   support_ticket_messages: SupportTicketMessage[];
   audit_logs: AuditLog[];
   portal_settings: PortalSetting[];
+  maintenance_settings?: MaintenanceSettings[];
+  maintenance_allowed_users?: MaintenanceAllowedUser[];
 }
 
 export interface AuthSession {

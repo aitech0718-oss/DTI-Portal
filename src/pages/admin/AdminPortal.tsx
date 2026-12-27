@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { PortalShell, type NavItem } from '../../components/layout/PortalShell';
 import { AuditControlCentre } from '../../components/admin/AuditControlCentre';
+import { SystemSettingsPage } from '../../components/admin/SystemSettingsPage';
 import { CriteriaScoreBreakdown, EvaluationCriteriaForm } from '../../components/shared/EvaluationCriteriaForm';
 import { NotificationsPage, ProfilePage, SupportTicketsPage } from '../../components/shared/SharedPages';
 import { AppBrandLoader } from '../../components/shared/AppBrandLoader';
@@ -100,6 +101,7 @@ const ADMIN_NAV: NavItem[] = [
   { id: 'reports', label: 'Reports & Export', icon: BarChart3, keywords: ['excel', 'pdf'] },
   { id: 'support', label: 'Help & Support', icon: HelpCircle, keywords: ['ticket', 'other'] },
   { id: 'audit', label: 'Audit Logs', icon: ShieldCheck, keywords: ['security', 'log'] },
+  { id: 'settings', label: 'System Settings', icon: Settings, keywords: ['maintenance', 'system', 'academic', 'locks'] },
   { id: 'notifications', label: 'Notifications', icon: Bell, keywords: ['alert'] },
   { id: 'profile', label: 'Profile & Account', icon: User, keywords: ['password'] },
 ];
@@ -2056,6 +2058,7 @@ export function AdminPortal() {
       {activeView === 'audit' && (
         <AuditControlCentre logs={db.audit_logs} profiles={db.profiles} notify={notify} />
       )}
+      {activeView === 'settings' && <SystemSettingsPage />}
 
       {activeView === 'support' && <SupportTicketsPage isAdmin initialTicketId={focusedTicketId} />}
       {activeView === 'notifications' && (

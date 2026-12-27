@@ -8,6 +8,9 @@ import type {
   EnrichedStudent,
   EnrichedTeam,
   InvitableStudent,
+  MaintenanceActivationMode,
+  MaintenanceAllowedUser,
+  MaintenanceSettings,
   PendingInviteDetail,
   PortalDatabase,
   PriorityLevel,
@@ -229,7 +232,15 @@ export async function fetchPortalDatabase(): Promise<PortalDatabase> {
     'audit_logs',
     'portal_settings',
     'project_verification_history',
+    'maintenance_settings',
+    'maintenance_allowed_users',
   ];
+
+  // Auto-restore expired maintenance windows at DB level before reading
+  await supabase.rpc('sync_maintenance_auto_restore').then(
+    () => undefined,
+    () => undefined
+  );
 
   const results = await Promise.all(tables.map((t) => supabase.from(t).select('*')));
   const db = {} as Record<string, unknown>;
@@ -1142,4 +1153,170 @@ export async function adminUpdateProfileRole(
   const { error } = await supabase.from('profiles').update({ role }).eq('auth_user_id', authUserId);
   if (error) throw new Error(error.message);
 }
+
+// ============================================================================
+// MAINTENANCE CONTROL CENTRE (Asia/Kolkata) & SYSTEM SETTINGS
+// ============================================================================
+export function formatISTDateTime(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+export function toISTInputValue(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '00';
+  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`;
+}
+
+export function parseISTInputToIso(localInput: string): string | null {
+  const trimmed = localInput.trim();
+  if (!trimmed) return null;
+  const normalized = trimmed.length === 16 ? `${trimmed}:00+05:30` : `${trimmed}+05:30`;
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString();
+}
+
+export function isMaintenanceActiveNow(settings: MaintenanceSettings | null | undefined, nowMs = Date.now()): boolean {
+  if (!settings || !settings.is_enabled) return false;
+  if (settings.activation_mode === 'scheduled' && settings.start_at) {
+    const startMs = new Date(settings.start_at).getTime();
+    if (Number.isFinite(startMs) && nowMs < startMs) return false;
+  }
+  if (settings.auto_restore && settings.restoration_at) {
+    const restoreMs = new Date(settings.restoration_at).getTime();
+    if (Number.isFinite(restoreMs) && nowMs >= restoreMs) return false;
+  }
+  return true;
+}
+
+export function isMaintenanceScheduledPending(settings: MaintenanceSettings | null | undefined, nowMs = Date.now()): boolean {
+  if (!settings || !settings.is_enabled || settings.activation_mode !== 'scheduled' || !settings.start_at) return false;
+  const startMs = new Date(settings.start_at).getTime();
+  return Number.isFinite(startMs) && nowMs < startMs;
+}
+
+export function isUserPermittedDuringMaintenance(
+  session: AuthSession | null,
+  settings: MaintenanceSettings | null | undefined,
+  allowedUsers: MaintenanceAllowedUser[] = [],
+  nowMs = Date.now()
+): boolean {
+  if (!isMaintenanceActiveNow(settings, nowMs)) return true;
+  if (!session) return false;
+  if (session.user.role === 'admin') return true;
+  const entry = allowedUsers.find((a) => a.auth_user_id === session.auth_user_id);
+  if (!entry) return false;
+  if (!entry.expires_at) return true;
+  const expMs = new Date(entry.expires_at).getTime();
+  return Number.isFinite(expMs) && expMs > nowMs;
+}
+
+export async function setMaintenanceMode(payload: {
+  is_enabled: boolean;
+  activation_mode: MaintenanceActivationMode;
+  title: string;
+  message: string;
+  start_at: string | null;
+  restoration_at: string | null;
+  auto_restore: boolean;
+}): Promise<MaintenanceSettings> {
+  const { data, error } = await supabase.rpc('set_maintenance_mode', {
+    p_is_enabled: payload.is_enabled,
+    p_activation_mode: payload.activation_mode,
+    p_title: payload.title.trim(),
+    p_message: payload.message.trim(),
+    p_start_at: payload.start_at,
+    p_restoration_at: payload.restoration_at,
+    p_auto_restore: payload.auto_restore,
+  });
+  if (error) throw new Error(error.message);
+  return data as MaintenanceSettings;
+}
+
+export async function grantMaintenanceAccess(
+  actor: AuthSession,
+  authUserIds: string[],
+  expiresAtIso: string | null
+): Promise<void> {
+  if (authUserIds.length === 0) throw new Error('Select at least one user account.');
+  const rows = authUserIds.map((uid) => ({
+    auth_user_id: uid,
+    expires_at: expiresAtIso,
+    granted_by: actor.auth_user_id,
+  }));
+  const { error } = await supabase
+    .from('maintenance_allowed_users')
+    .upsert(rows, { onConflict: 'auth_user_id' });
+  if (error) throw new Error(error.message);
+  await logAuditEvent(
+    'maintenance.grant_access',
+    'System Settings',
+    `Granted temporary maintenance access to ${authUserIds.length} account(s).`,
+    'maintenance_allowed_users',
+    undefined,
+    'success',
+    { count: authUserIds.length, expires_at: expiresAtIso }
+  );
+}
+
+export async function revokeMaintenanceAccess(authUserId: string): Promise<void> {
+  const { error } = await supabase
+    .from('maintenance_allowed_users')
+    .delete()
+    .eq('auth_user_id', authUserId);
+  if (error) throw new Error(error.message);
+  await logAuditEvent(
+    'maintenance.revoke_access',
+    'System Settings',
+    'Revoked temporary maintenance access for account.',
+    'maintenance_allowed_users',
+    authUserId,
+    'success'
+  );
+}
+
+export async function adminUpdateFormationSettings(
+  actor: AuthSession,
+  payload: { locked: boolean; default_capacity: number; max_override_capacity: number }
+): Promise<void> {
+  const { error } = await supabase
+    .from('portal_settings')
+    .upsert(
+      { key: 'team_formation', value: payload, updated_by: actor.auth_user_id },
+      { onConflict: 'key' }
+    );
+  if (error) throw new Error(error.message);
+  await logAuditEvent(
+    'settings.update_formation',
+    'System Settings',
+    `Updated team formation config (default: ${payload.default_capacity}, max: ${payload.max_override_capacity}, locked: ${payload.locked}).`,
+    'portal_settings',
+    'team_formation',
+    'success',
+    payload
+  );
+}
+
 export { getStageMaxMarks };
