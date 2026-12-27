@@ -349,12 +349,12 @@ export async function joinTeamByCode(_actor: AuthSession, teamCode: string): Pro
   if (error) throw new Error(error.message);
 }
 
-export async function finalizeTeam(teamId: string): Promise<{ team_id: string; is_finalized: boolean; member_count: number }> {
+export async function finalizeTeam(teamId: string): Promise<{ team_id: string; is_finalized: boolean; final_team_id?: string; member_count: number }> {
   const { data, error } = await supabase.rpc('finalize_team', {
     p_team_id: teamId,
   });
   if (error) throw new Error(error.message);
-  return data as { team_id: string; is_finalized: boolean; member_count: number };
+  return data as { team_id: string; is_finalized: boolean; final_team_id?: string; member_count: number };
 }
 
 export async function getInvitableStudents(): Promise<InvitableStudent[]> {
@@ -406,14 +406,18 @@ export async function createProject(
 export async function updateProjectDetails(
   _actor: AuthSession,
   teamId: string,
-  payload: { title: string; description: string; abstract?: string; domain?: string }
+  payload: { title: string; description: string; abstract?: string; domain?: string; resubmit?: boolean }
 ): Promise<void> {
-  const updates: Record<string, string> = {
+  const updates: Record<string, unknown> = {
     title: payload.title.trim(),
     description: payload.description.trim(),
   };
   if (payload.abstract !== undefined) updates.abstract = payload.abstract.trim();
   if (payload.domain !== undefined && payload.domain.trim()) updates.domain = payload.domain.trim();
+  if (payload.resubmit) {
+    updates.verification_status = 'pending_verification';
+    updates.reviewer_remarks = '';
+  }
 
   const { error } = await supabase.from('projects').update(updates).eq('team_id', teamId);
   if (error) throw new Error(error.message);
@@ -427,6 +431,20 @@ export async function updateProjectDetails(
     'success',
     { title: payload.title.trim() }
   );
+}
+
+export async function reviewProjectRequest(
+  projectId: string,
+  status: 'verified' | 'rejected',
+  remarks = ''
+): Promise<{ project_id: string; verification_status: string }> {
+  const { data, error } = await supabase.rpc('review_project_request', {
+    p_project_id: projectId,
+    p_status: status,
+    p_remarks: remarks.trim(),
+  });
+  if (error) throw new Error(error.message);
+  return data as { project_id: string; verification_status: string };
 }
 
 // ============================================================================

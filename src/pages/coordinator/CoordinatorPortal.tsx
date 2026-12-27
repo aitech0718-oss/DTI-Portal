@@ -20,11 +20,13 @@ import {
 } from 'lucide-react';
 import { PortalShell, type NavItem } from '../../components/layout/PortalShell';
 import { CriteriaScoreBreakdown } from '../../components/shared/EvaluationCriteriaForm';
+import { TeamProjectTimeline } from '../../components/shared/TeamProjectTimeline';
 import { NotificationsPage, ProfilePage, SupportTicketsPage } from '../../components/shared/SharedPages';
 import {
   Badge,
   BTN_OUTLINE,
   BTN_PRIMARY,
+  BTN_SECONDARY,
   Card,
   EmptyState,
   INPUT_CLS,
@@ -36,9 +38,17 @@ import {
   ViewToggle,
 } from '../../components/ui/Primitives';
 import { usePortal } from '../../context/PortalContext';
-import { exportToExcel, exportToPDF, formatDate, formatDateTime } from '../../lib/exportUtils';
+import {
+  createZipBlob,
+  exportToExcel,
+  exportToExcelWithLinks,
+  exportToPDF,
+  exportToPDFWithLinks,
+  formatDate,
+  formatDateTime,
+} from '../../lib/exportUtils';
 import { getCriteriaForStage } from '../../lib/reviewCriteria';
-import { getEnrichedReviewers, getEnrichedStudents, getEnrichedTeams } from '../../services/portalService';
+import { getEnrichedReviewers, getEnrichedStudents, getEnrichedTeams, getSubmissionExportUrl } from '../../services/portalService';
 import type { EnrichedTeam, NotificationItem } from '../../types/portal';
 
 const COORDINATOR_NAV: NavItem[] = [
@@ -84,7 +94,8 @@ export function CoordinatorPortal() {
   const [subStageId, setSubStageId] = useState('');
   const [subSearch, setSubSearch] = useState('');
   const [subStatusFilter, setSubStatusFilter] = useState('ALL');
-  const [subViewMode, setSubViewMode] = useViewMode('coord_submissions', 'table');
+  const [subViewMode, setSubViewMode] = useViewMode('coord_submissions', 'card');
+  const [exportingDocs, setExportingDocs] = useState<string | null>(null);
 
   const students = useMemo(() => (db ? getEnrichedStudents(db) : []), [db]);
   const reviewers = useMemo(() => (db ? getEnrichedReviewers(db) : []), [db]);
@@ -326,8 +337,11 @@ export function CoordinatorPortal() {
             {filteredTeams.map((t) => (
               <Card key={t.team.id} className="p-4 flex flex-col justify-between gap-3">
                 <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <Badge tone={t.project ? 'success' : 'warning'} mono>{t.project?.project_code ?? 'No Project ID'}</Badge>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone={t.project ? 'success' : 'warning'} mono>{t.project?.project_code ?? 'No Project ID'}</Badge>
+                      {t.team.final_team_id && <Badge tone="neutral" mono>{t.team.final_team_id}</Badge>}
+                    </div>
                     <Badge tone={t.team.is_finalized ? 'success' : 'primary'}>{t.teamStatus}</Badge>
                   </div>
                   <h2 className="font-headline text-title-md text-on-surface">{t.team.team_name}</h2>
@@ -336,6 +350,7 @@ export function CoordinatorPortal() {
                   <p className="font-body text-[11px] text-on-surface-muted">
                     {t.members.map((m) => `${m.student.student_name} (${m.student.roll_number})`).join(', ')}
                   </p>
+                  <TeamProjectTimeline team={t.team} project={t.project} compact />
                 </div>
                 <div className="pt-2 border-t border-outline-subtle flex justify-end">
                   <button type="button" onClick={() => setViewingTeam(t)} className="inline-flex items-center gap-1 font-label text-label-sm text-primary hover:underline">
@@ -613,110 +628,296 @@ export function CoordinatorPortal() {
         </div>
       )}
 
-      {/* ==================== UPLOADED FILES (All Reviewers, Read-Only) ==================== */}
-      {activeView === 'submissions' && activeSubStage && (() => {
-        const docColumns = activeSubStage.required_files && activeSubStage.required_files.length > 0 ? activeSubStage.required_files : ['Review PDF'];
-        const stageSubs = db.submissions.filter((s) => s.stage_id === activeSubStage.id);
-        const rows = teams
-          .filter((t) => reviewerFilter === 'ALL' || t.reviewer?.id === reviewerFilter)
-          .filter((t) => {
-            const q = subSearch.trim().toLowerCase();
-            if (!q) return true;
-            return (
-              t.team.team_name.toLowerCase().includes(q) ||
-              (t.project?.project_code ?? '').toLowerCase().includes(q) ||
-              (t.reviewer?.faculty_name ?? '').toLowerCase().includes(q)
-            );
-          });
+      {/* ==================== UPLOADED FILES (Reviewer-Wise + ZIP + Clickable Hyperlinks) ==================== */}
+      {activeView === 'submissions' && (() => {
+        const cleanSegment = (s: string) => s.replace(/[<>:"/\\|?*]+/g, '_').trim() || 'Unknown';
+        const filteredSubs = db.submissions.filter((sub) => {
+          if (subStatusFilter !== 'ALL' && sub.status !== subStatusFilter) return false;
+          const tm = teams.find((t) => t.team.id === sub.team_id);
+          const revId = tm?.reviewer?.id ?? tm?.team.assigned_reviewer_id ?? 'UNASSIGNED';
+          if (reviewerFilter !== 'ALL' && revId !== reviewerFilter) return false;
+          const q = subSearch.trim().toLowerCase();
+          if (!q) return true;
+          return (
+            sub.file_name.toLowerCase().includes(q) ||
+            (tm?.team.team_name ?? '').toLowerCase().includes(q) ||
+            (tm?.project?.project_code ?? '').toLowerCase().includes(q) ||
+            (tm?.reviewer?.faculty_name ?? '').toLowerCase().includes(q)
+          );
+        });
+
+        type StageBucket = { stageName: string; stageNumber: number; isPublished: boolean; subs: typeof filteredSubs };
+        type TeamBucket = { teamId: string; teamLabel: string; teamName: string; stages: Map<string, StageBucket> };
+        type ReviewerBucket = { reviewerKey: string; reviewerName: string; facultyId: string; teams: Map<string, TeamBucket> };
+
+        const reviewerMap = new Map<string, ReviewerBucket>();
+        filteredSubs.forEach((sub) => {
+          const tm = teams.find((t) => t.team.id === sub.team_id);
+          const rev = tm?.reviewer ?? (tm?.team.assigned_reviewer_id ? db.reviewers.find((r) => r.id === tm.team.assigned_reviewer_id) ?? null : null);
+          const revKey = rev?.id ?? 'UNASSIGNED';
+          const revName = rev?.faculty_name ?? 'Unassigned Reviewer';
+          const facId = rev?.faculty_id ?? '—';
+
+          if (!reviewerMap.has(revKey)) {
+            reviewerMap.set(revKey, { reviewerKey: revKey, reviewerName: revName, facultyId: facId, teams: new Map() });
+          }
+          const revBucket = reviewerMap.get(revKey)!;
+
+          const teamLabel = tm?.project?.project_code ?? tm?.team.final_team_id ?? tm?.team.team_code ?? sub.team_id;
+          const teamName = tm?.team.team_name ?? 'Team';
+          if (!revBucket.teams.has(sub.team_id)) {
+            revBucket.teams.set(sub.team_id, { teamId: sub.team_id, teamLabel, teamName, stages: new Map() });
+          }
+          const teamBucket = revBucket.teams.get(sub.team_id)!;
+
+          const stg = stages.find((s) => s.id === sub.stage_id);
+          const isPublished = rev
+            ? db.review_schedules.some((sch) => sch.reviewer_id === rev.id && sch.stage_id === sub.stage_id && sch.status === 'published')
+            : false;
+          if (!teamBucket.stages.has(sub.stage_id)) {
+            teamBucket.stages.set(sub.stage_id, {
+              stageName: stg?.name ?? 'Review',
+              stageNumber: stg?.stage_number ?? 99,
+              isPublished,
+              subs: [],
+            });
+          }
+          teamBucket.stages.get(sub.stage_id)!.subs.push(sub);
+        });
+
+        const reviewerGroups = Array.from(reviewerMap.values()).sort((a, b) => a.reviewerName.localeCompare(b.reviewerName));
+
+        const handleDownloadZip = async () => {
+          if (filteredSubs.length === 0) {
+            notify('No uploaded files to zip.', 'info');
+            return;
+          }
+          setExportingDocs('zip');
+          try {
+            const entries: Array<{ path: string; data: Uint8Array }> = [];
+            for (const sub of filteredSubs) {
+              const tm = teams.find((t) => t.team.id === sub.team_id);
+              const rev = tm?.reviewer ?? (tm?.team.assigned_reviewer_id ? db.reviewers.find((r) => r.id === tm.team.assigned_reviewer_id) ?? null : null);
+              const stg = stages.find((s) => s.id === sub.stage_id);
+              const revFolder = cleanSegment(rev ? `${rev.faculty_name} (${rev.faculty_id})` : 'Unassigned Reviewer');
+              const teamFolder = cleanSegment(tm?.project?.project_code ?? tm?.team.final_team_id ?? tm?.team.team_code ?? sub.team_id);
+              const reviewFolder = cleanSegment(stg?.name ?? 'Review');
+              const fileName = cleanSegment(sub.file_name);
+              const signedUrl = await getSubmissionExportUrl(sub.file_path);
+              const resp = await fetch(signedUrl);
+              if (!resp.ok) continue;
+              const buf = new Uint8Array(await resp.arrayBuffer());
+              entries.push({ path: `${revFolder}/${teamFolder}/${reviewFolder}/${fileName}`, data: buf });
+            }
+            if (entries.length === 0) {
+              notify('Could not fetch any PDF files for ZIP.', 'error');
+              return;
+            }
+            const blob = createZipBlob(entries);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `REC_DTI_Uploaded_Files_${new Date().toISOString().slice(0, 10)}.zip`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            notify(`Downloaded ZIP with ${entries.length} PDF(s).`, 'success');
+          } catch (err) {
+            notify(err instanceof Error ? err.message : 'ZIP export failed.', 'error');
+          } finally {
+            setExportingDocs(null);
+          }
+        };
+
+        const handleExportLinks = async (format: 'excel' | 'pdf') => {
+          if (filteredSubs.length === 0) {
+            notify('No uploaded files to export.', 'info');
+            return;
+          }
+          setExportingDocs(format);
+          try {
+            const cols = [
+              { header: 'Reviewer', key: 'reviewer' },
+              { header: 'Team / Project ID', key: 'team_id' },
+              { header: 'Team Name', key: 'team_name' },
+              { header: 'Published Review', key: 'stage' },
+              { header: 'Document Type', key: 'doc_type' },
+              { header: 'Uploaded File (Click to Open)', key: 'file_name' },
+              { header: 'Status', key: 'status' },
+              { header: 'Uploaded At', key: 'uploaded_at' },
+            ];
+            const exportRows: Array<Record<string, unknown> & { _links?: Record<string, string> }> = [];
+            for (const sub of filteredSubs) {
+              const tm = teams.find((t) => t.team.id === sub.team_id);
+              const rev = tm?.reviewer ?? (tm?.team.assigned_reviewer_id ? db.reviewers.find((r) => r.id === tm.team.assigned_reviewer_id) ?? null : null);
+              const stg = stages.find((s) => s.id === sub.stage_id);
+              const signedUrl = await getSubmissionExportUrl(sub.file_path);
+              exportRows.push({
+                reviewer: rev ? `${rev.faculty_name} (${rev.faculty_id})` : 'Unassigned',
+                team_id: tm?.project?.project_code ?? tm?.team.final_team_id ?? '—',
+                team_name: tm?.team.team_name ?? '—',
+                stage: stg?.name ?? '—',
+                doc_type: sub.document_label,
+                file_name: sub.file_name,
+                status: sub.status.replace(/_/g, ' '),
+                uploaded_at: formatDateTime(sub.uploaded_at),
+                _links: { file_name: signedUrl },
+              });
+            }
+            if (format === 'excel') {
+              exportToExcelWithLinks('REC_DTI_Coordinator_Documents', 'Uploaded Documents', cols, exportRows);
+            } else {
+              exportToPDFWithLinks(
+                'REC_DTI_Coordinator_Documents',
+                'Reviewer-Wise Uploaded Documents',
+                `Filter: ${reviewerFilter === 'ALL' ? 'All Reviewers' : 'Selected Reviewer'}`,
+                cols,
+                exportRows
+              );
+            }
+            notify(`Exported ${format.toUpperCase()} with clickable PDF links!`, 'success');
+          } catch (err) {
+            notify(err instanceof Error ? err.message : 'Export failed.', 'error');
+          } finally {
+            setExportingDocs(null);
+          }
+        };
 
         return (
           <div className="flex flex-col gap-4">
             <SectionHeader
-              eyebrow="All Reviewers"
-              title="Uploaded Files"
-              actions={<ViewToggle mode={subViewMode} onChange={setSubViewMode} />}
+              eyebrow="Reviewer-Wise Signed Review Sheets"
+              title={`Uploaded Files (${filteredSubs.length})`}
+              subtitle="Organized by Reviewer → Team / Project ID → Published Review → Uploaded PDFs."
+              actions={
+                <>
+                  <select value={reviewerFilter} onChange={(e) => setReviewerFilter(e.target.value)} className="w-full sm:w-auto px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
+                    <option value="ALL">All Reviewers</option>
+                    {reviewers.map((r) => <option key={r.reviewer.id} value={r.reviewer.id}>{r.reviewer.faculty_id} — {r.reviewer.faculty_name}</option>)}
+                  </select>
+                  <select value={subStatusFilter} onChange={(e) => setSubStatusFilter(e.target.value)} className="w-full sm:w-auto px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
+                    <option value="ALL">All Statuses</option>
+                    <option value="verified">Verified</option>
+                    <option value="pending_verification">Pending</option>
+                    <option value="resubmission_requested">Rejected</option>
+                  </select>
+                  <button type="button" disabled={exportingDocs !== null} onClick={() => void handleDownloadZip()} className={BTN_PRIMARY}>
+                    <Download className="w-4 h-4" /> {exportingDocs === 'zip' ? 'Zipping...' : 'Download ZIP'}
+                  </button>
+                  <button type="button" disabled={exportingDocs !== null} onClick={() => void handleExportLinks('excel')} className={BTN_OUTLINE}>
+                    <FileSpreadsheet className="w-4 h-4" /> {exportingDocs === 'excel' ? 'Exporting...' : 'Excel (Links)'}
+                  </button>
+                  <button type="button" disabled={exportingDocs !== null} onClick={() => void handleExportLinks('pdf')} className={BTN_SECONDARY}>
+                    <Download className="w-4 h-4" /> {exportingDocs === 'pdf' ? 'Exporting...' : 'PDF (Links)'}
+                  </button>
+                  <ViewToggle mode={subViewMode} onChange={setSubViewMode} />
+                </>
+              }
             />
-            <div className="flex flex-wrap gap-2">
-              {stages.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setSubStageId(s.id)}
-                  className={`px-4 py-1.5 rounded-full font-label text-[12px] ${s.id === activeSubStage.id ? 'bg-primary text-on-primary' : 'bg-surface border border-outline-subtle text-on-surface'}`}
-                >
-                  {s.name}
-                </button>
-              ))}
-            </div>
-            <Card className="p-3.5 flex flex-col sm:flex-row gap-2.5">
-              <input type="search" value={subSearch} onChange={(e) => setSubSearch(e.target.value)} placeholder="Search team, project ID, reviewer..." className={`${INPUT_CLS} flex-1 rounded-full`} />
-              <select value={reviewerFilter} onChange={(e) => setReviewerFilter(e.target.value)} className="px-4 py-2 border border-outline rounded-full bg-surface font-body text-body-sm">
-                <option value="ALL">All Reviewers</option>
-                {reviewers.map((r) => <option key={r.reviewer.id} value={r.reviewer.id}>{r.reviewer.faculty_id} — {r.reviewer.faculty_name}</option>)}
-              </select>
-              <select value={subStatusFilter} onChange={(e) => setSubStatusFilter(e.target.value)} className="px-4 py-2 border border-outline rounded-full bg-surface font-body text-body-sm">
-                <option value="ALL">All Statuses</option>
-                <option value="verified">Verified</option>
-                <option value="pending_verification">Pending</option>
-                <option value="resubmission_requested">Rejected</option>
-              </select>
-            </Card>
-            {rows.length === 0 ? (
-              <EmptyState icon={<AlertCircle className="w-5 h-5" />} title="No matching teams" description="Adjust filters to view uploaded files." />
+            <input
+              type="search"
+              value={subSearch}
+              onChange={(e) => setSubSearch(e.target.value)}
+              placeholder="Search file name, team, project ID, or reviewer..."
+              className={`${INPUT_CLS} rounded-full`}
+            />
+
+            {reviewerGroups.length === 0 ? (
+              <EmptyState icon={<AlertCircle className="w-5 h-5" />} title="No uploaded files found" description="Adjust filters to view uploaded PDFs." />
             ) : (
-              <Card className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead className="bg-surface-canvas border-b border-outline-subtle">
-                    <tr>
-                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Team</th>
-                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Reviewer</th>
-                      {docColumns.map((d) => (
-                        <th key={d} className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">{d}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-outline-subtle">
-                    {rows.map((t) => {
-                      const teamSubs = stageSubs.filter((s) => s.team_id === t.team.id);
-                      return (
-                        <tr key={t.team.id}>
-                          <td className="px-4 py-3 whitespace-nowrap">
-                            <p className="font-mono text-[12px] font-bold text-primary">{t.project?.project_code ?? t.team.team_name}</p>
-                            <p className="font-body text-[11px] text-on-surface-muted">{t.team.team_name}</p>
-                          </td>
-                          <td className="px-4 py-3 font-body text-body-sm text-primary whitespace-nowrap">{t.reviewer?.faculty_name ?? '—'}</td>
-                          {docColumns.map((d) => {
-                            const sub = teamSubs.find((s) => s.document_label === d) ?? (d === 'Review PDF' ? teamSubs[0] : undefined);
-                            if (subStatusFilter !== 'ALL' && sub?.status !== subStatusFilter) {
-                              return <td key={d} className="px-4 py-3 text-on-surface-muted text-[12px]">—</td>;
-                            }
-                            return (
-                              <td key={d} className="px-4 py-3">
-                                {!sub ? (
-                                  <Badge tone="warning">Missing</Badge>
-                                ) : (
+              <div className="flex flex-col gap-4">
+                {reviewerGroups.map((revGroup) => {
+                  const teamBuckets = Array.from(revGroup.teams.values()).sort((a, b) => a.teamLabel.localeCompare(b.teamLabel));
+                  const totalRevDocs = teamBuckets.reduce(
+                    (sum, tb) => sum + Array.from(tb.stages.values()).reduce((s2, sb) => s2 + sb.subs.length, 0),
+                    0
+                  );
+                  return (
+                    <Card key={revGroup.reviewerKey} className="p-4 sm:p-5 flex flex-col gap-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-outline-subtle">
+                        <div className="flex items-center gap-2.5">
+                          <Badge tone="primary" mono>{revGroup.facultyId}</Badge>
+                          <h2 className="font-headline text-headline-md text-on-surface">{revGroup.reviewerName}</h2>
+                        </div>
+                        <Badge tone="neutral">{teamBuckets.length} Team(s) • {totalRevDocs} File(s)</Badge>
+                      </div>
+
+                      <div className="flex flex-col gap-3">
+                        {teamBuckets.map((tb) => {
+                          const stageBuckets = Array.from(tb.stages.values()).sort((a, b) => a.stageNumber - b.stageNumber);
+                          return (
+                            <div key={tb.teamId} className="p-3.5 rounded-xl bg-surface-canvas/70 border border-outline-subtle flex flex-col gap-3">
+                              <div className="flex items-center gap-2">
+                                <Badge tone="success" mono>{tb.teamLabel}</Badge>
+                                <span className="font-headline text-title-md text-on-surface">{tb.teamName}</span>
+                              </div>
+
+                              {stageBuckets.map((sb) => (
+                                <div key={sb.stageName} className="pl-3 border-l-2 border-primary/30 flex flex-col gap-2">
                                   <div className="flex items-center gap-2">
-                                    <Badge tone={sub.status === 'verified' ? 'success' : sub.status === 'resubmission_requested' ? 'error' : 'warning'}>
-                                      {sub.status === 'pending_verification' ? 'Pending' : sub.status.replace(/_/g, ' ')}
+                                    <span className="font-label text-body-sm font-bold text-primary">{sb.stageName}</span>
+                                    <Badge tone={sb.isPublished ? 'success' : 'neutral'}>
+                                      {sb.isPublished ? 'Published Review' : 'Unpublished Stage'}
                                     </Badge>
-                                    <button
-                                      type="button"
-                                      onClick={() => void openPdfPreview(sub.file_path, sub.file_name)}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface border border-outline text-primary font-label text-[11px] hover:bg-primary-container"
-                                    >
-                                      <Eye className="w-3.5 h-3.5" /> Preview
-                                    </button>
                                   </div>
-                                )}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </Card>
+
+                                  {subViewMode === 'card' ? (
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                      {sb.subs.map((sub) => (
+                                        <div key={sub.id} className="p-3 rounded-lg bg-surface border border-outline-subtle flex flex-wrap items-center justify-between gap-2">
+                                          <div className="min-w-0">
+                                            <p className="font-label text-[11px] uppercase text-on-surface-muted">{sub.document_label}</p>
+                                            <p className="font-mono text-[12px] text-primary font-medium truncate">{sub.file_name}</p>
+                                            <p className="font-body text-[11px] text-on-surface-muted">{formatDateTime(sub.uploaded_at)}</p>
+                                          </div>
+                                          <div className="flex items-center gap-2 shrink-0">
+                                            <Badge tone={sub.status === 'verified' ? 'success' : sub.status === 'resubmission_requested' ? 'error' : 'warning'}>
+                                              {sub.status === 'pending_verification' ? 'Pending' : sub.status.replace(/_/g, ' ')}
+                                            </Badge>
+                                            <button type="button" onClick={() => void openPdfPreview(sub.file_path, sub.file_name)} className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-surface border border-outline text-primary font-label text-[11px] hover:bg-primary-container">
+                                              <Eye className="w-3.5 h-3.5" /> Preview
+                                            </button>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <div className="overflow-x-auto rounded-lg border border-outline-subtle bg-surface">
+                                      <table className="w-full text-left border-collapse">
+                                        <thead className="bg-surface-canvas border-b border-outline-subtle">
+                                          <tr>
+                                            <th className="px-3 py-2 font-label text-[11px] uppercase text-on-surface-muted">Document</th>
+                                            <th className="px-3 py-2 font-label text-[11px] uppercase text-on-surface-muted">File</th>
+                                            <th className="px-3 py-2 font-label text-[11px] uppercase text-on-surface-muted">Status</th>
+                                            <th className="px-3 py-2 font-label text-[11px] uppercase text-on-surface-muted text-right">Action</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-outline-subtle">
+                                          {sb.subs.map((sub) => (
+                                            <tr key={sub.id}>
+                                              <td className="px-3 py-2 font-body text-[12px]">{sub.document_label}</td>
+                                              <td className="px-3 py-2 font-mono text-[12px] text-primary">{sub.file_name}</td>
+                                              <td className="px-3 py-2"><Badge tone={sub.status === 'verified' ? 'success' : sub.status === 'resubmission_requested' ? 'error' : 'warning'}>{sub.status.replace(/_/g, ' ')}</Badge></td>
+                                              <td className="px-3 py-2 text-right">
+                                                <button type="button" onClick={() => void openPdfPreview(sub.file_path, sub.file_name)} className="font-label text-label-sm text-primary hover:underline">Preview</button>
+                                              </td>
+                                            </tr>
+                                          ))}
+                                        </tbody>
+                                      </table>
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
             )}
           </div>
         );
@@ -735,6 +936,7 @@ export function CoordinatorPortal() {
       >
         {viewingTeam && (
           <div className="flex flex-col gap-3">
+            <TeamProjectTimeline team={viewingTeam.team} project={viewingTeam.project} />
             {viewingTeam.project && (
               <div className="p-3.5 rounded-md bg-surface-canvas border border-outline-subtle">
                 <p className="font-label text-[11px] uppercase text-primary">Abstract</p>

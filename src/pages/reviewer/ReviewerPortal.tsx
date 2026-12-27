@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { PortalShell, type NavItem } from '../../components/layout/PortalShell';
 import { CriteriaScoreBreakdown, EvaluationCriteriaForm } from '../../components/shared/EvaluationCriteriaForm';
+import { TeamProjectTimeline } from '../../components/shared/TeamProjectTimeline';
 import { NotificationsPage, ProfilePage, SupportTicketsPage } from '../../components/shared/SharedPages';
 import {
   Badge,
@@ -47,7 +48,15 @@ import {
   ViewToggle,
 } from '../../components/ui/Primitives';
 import { usePortal } from '../../context/PortalContext';
-import { exportToExcel, exportToPDF, formatDate, formatDateTime } from '../../lib/exportUtils';
+import {
+  createZipBlob,
+  exportToExcel,
+  exportToExcelWithLinks,
+  exportToPDF,
+  exportToPDFWithLinks,
+  formatDate,
+  formatDateTime,
+} from '../../lib/exportUtils';
 import { getCriteriaForStage } from '../../lib/reviewCriteria';
 import {
   bulkPublishStageMarks,
@@ -57,6 +66,8 @@ import {
   getBulkPublishSummary,
   getEnrichedStudents,
   getEnrichedTeams,
+  getSubmissionExportUrl,
+  reviewProjectRequest,
   reviewSubmission,
   saveAttendance,
   saveCommonReviewSchedule,
@@ -190,6 +201,9 @@ export function ReviewerPortal() {
   const [subStageId, setSubStageId] = useState('');
   const [subSearch, setSubSearch] = useState('');
   const [subStatusFilter, setSubStatusFilter] = useState('ALL');
+  const [exportingDocs, setExportingDocs] = useState<string | null>(null);
+  const [projectRemarks, setProjectRemarks] = useState('');
+  const [verifyingProjectId, setVerifyingProjectId] = useState<string | null>(null);
 
   const myReviewer = session?.reviewer ?? null;
 
@@ -956,10 +970,29 @@ export function ReviewerPortal() {
                 <Card key={t.team.id} className="p-4 flex flex-col justify-between gap-3">
                   <div className="flex flex-col gap-2">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <Badge tone="primary" mono>{t.project?.project_code ?? 'No Project ID'}</Badge>
-                      <Badge tone={t.projectStatus === 'Ready for Review' || t.projectStatus === 'Project Created' ? 'success' : 'warning'}>
-                        {t.projectStatus}
-                      </Badge>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone="primary" mono>{t.project?.project_code ?? 'No Project ID'}</Badge>
+                        {t.team.final_team_id && <Badge tone="neutral" mono>{t.team.final_team_id}</Badge>}
+                      </div>
+                      {t.project ? (
+                        <Badge
+                          tone={
+                            t.project.verification_status === 'verified'
+                              ? 'success'
+                              : t.project.verification_status === 'rejected'
+                              ? 'error'
+                              : 'warning'
+                          }
+                        >
+                          {t.project.verification_status === 'verified'
+                            ? 'Project Confirmed'
+                            : t.project.verification_status === 'rejected'
+                            ? 'Revision Requested'
+                            : 'Pending Verification'}
+                        </Badge>
+                      ) : (
+                        <Badge tone="warning">{t.projectStatus}</Badge>
+                      )}
                     </div>
                     <div>
                       <p className="font-mono text-[11px] text-on-surface-muted">
@@ -972,12 +1005,34 @@ export function ReviewerPortal() {
                     <p className="font-body text-[12px] text-on-surface-muted">
                       {t.members.map((m) => `${m.student.student_name} (${m.student.roll_number})`).join(', ') || 'No active members'}
                     </p>
+                    <TeamProjectTimeline team={t.team} project={t.project} compact />
                   </div>
-                  <div className="pt-2.5 border-t border-outline-subtle flex items-center justify-between gap-2">
+                  <div className="pt-2.5 border-t border-outline-subtle flex flex-wrap items-center justify-between gap-2">
                     <Badge tone={t.teamStatus === 'Finalized' ? 'success' : t.teamStatus === 'Ready to Finalize' ? 'primary' : 'warning'}>
                       {t.members.length}/{t.team.max_capacity} • {t.teamStatus}
                     </Badge>
                     <div className="flex items-center gap-2">
+                      {t.project && t.project.verification_status !== 'verified' && (
+                        <button
+                          type="button"
+                          disabled={verifyingProjectId === t.project.id}
+                          onClick={async () => {
+                            setVerifyingProjectId(t.project!.id);
+                            try {
+                              await reviewProjectRequest(t.project!.id, 'verified', 'Project verified and confirmed.');
+                              await refresh();
+                              notify(`Confirmed project ${t.project!.project_code} for ${t.team.team_name}!`, 'success');
+                            } catch (err) {
+                              notify(err instanceof Error ? err.message : 'Verification failed.', 'error');
+                            } finally {
+                              setVerifyingProjectId(null);
+                            }
+                          }}
+                          className="px-3 py-1 rounded-full bg-success text-on-success font-label text-[11px]"
+                        >
+                          {verifyingProjectId === t.project.id ? 'Verifying...' : 'Verify Project'}
+                        </button>
+                      )}
                       <button type="button" onClick={() => setViewingTeam(t)} className="font-label text-label-sm text-primary hover:underline inline-flex items-center gap-1">
                         <Eye className="w-3.5 h-3.5" /> Details
                       </button>
@@ -1482,7 +1537,7 @@ export function ReviewerPortal() {
 
                   {/* Saved Evaluation Banner OR Inline Evaluation Criteria Form */}
                   {selectedEvalTeam && selectedEvalStage && (() => {
-                    if (!selectedEvalTeam.team.is_finalized || !selectedEvalTeam.project) {
+                    if (!selectedEvalTeam.team.is_finalized || !selectedEvalTeam.project || selectedEvalTeam.project.verification_status !== 'verified') {
                       return (
                         <Card className="p-5 flex flex-wrap items-center justify-between gap-3 border-warning/40 bg-warning-container/30">
                           <div>
@@ -1490,11 +1545,15 @@ export function ReviewerPortal() {
                               Mark Entry Locked for "{selectedEvalTeam.team.team_name}"
                             </p>
                             <p className="font-body text-body-sm text-on-surface-muted mt-0.5">
-                              Marks can only be entered after the team finalizes team formation and creates their project.
+                              Marks can only be entered after the team finalizes team formation, creates their project, and you verify/confirm the project.
                             </p>
                           </div>
                           <Badge tone="warning">
-                            {!selectedEvalTeam.team.is_finalized ? 'Team Not Finalized' : 'Project Not Created'}
+                            {!selectedEvalTeam.team.is_finalized
+                              ? 'Team Not Finalized'
+                              : !selectedEvalTeam.project
+                              ? 'Project Not Created'
+                              : 'Project Not Verified'}
                           </Badge>
                         </Card>
                       );
@@ -2749,30 +2808,100 @@ export function ReviewerPortal() {
           return acc;
         }, {});
 
-        const exportUploadedFiles = () => {
-          if (!activeSubStage) return;
-          const cols = [
-            { header: 'Section', key: 'section' },
-            { header: 'Project / Team', key: 'team' },
-            { header: 'Team Name', key: 'team_name' },
-            { header: 'Reviewer', key: 'reviewer' },
-            ...docColumns.map((d) => ({ header: d, key: d })),
-          ];
-          const exportRows = teamRows.map((r) => {
-            const out: Record<string, unknown> = {
-              section: r.sectionLabel,
-              team: r.teamDisplay,
-              team_name: r.teamData.team.team_name,
-              reviewer: r.reviewerName,
-            };
-            docColumns.forEach((d) => {
-              const sub = r.docMap[d];
-              out[d] = sub ? `${sub.status.replace(/_/g, ' ')} (${sub.file_name})` : 'Missing';
-            });
-            return out;
-          });
-          exportToExcel(`Uploaded_Files_${activeSubStage.name.replace(/\s+/g, '_')}`, activeSubStage.name, cols, exportRows);
-          notify(`Exported Uploaded Files for ${activeSubStage.name}`, 'success');
+        const cleanSegment = (s: string) => s.replace(/[<>:"/\\|?*]+/g, '_').trim() || 'Unknown';
+        const filteredStageSubs = stageSubs.filter((sub) => subStatusFilter === 'ALL' || sub.status === subStatusFilter);
+
+        const handleDownloadZip = async () => {
+          if (filteredStageSubs.length === 0) {
+            notify('No uploaded files to zip for this stage.', 'info');
+            return;
+          }
+          setExportingDocs('zip');
+          try {
+            const entries: Array<{ path: string; data: Uint8Array }> = [];
+            const revFolder = cleanSegment(myReviewer ? `${myReviewer.faculty_name} (${myReviewer.faculty_id})` : 'Reviewer');
+            for (const sub of filteredStageSubs) {
+              const tm = assignedTeams.find((t) => t.team.id === sub.team_id);
+              const teamFolder = cleanSegment(tm?.project?.project_code ?? tm?.team.final_team_id ?? tm?.team.team_name ?? sub.team_id);
+              const reviewFolder = cleanSegment(activeSubStage?.name ?? 'Review');
+              const fileName = cleanSegment(sub.file_name);
+              const signedUrl = await getSubmissionExportUrl(sub.file_path);
+              const resp = await fetch(signedUrl);
+              if (!resp.ok) continue;
+              const buf = new Uint8Array(await resp.arrayBuffer());
+              entries.push({ path: `${revFolder}/${teamFolder}/${reviewFolder}/${fileName}`, data: buf });
+            }
+            if (entries.length === 0) {
+              notify('Could not fetch any PDF files for ZIP.', 'error');
+              return;
+            }
+            const blob = createZipBlob(entries);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${cleanSegment(myReviewer?.faculty_id ?? 'Reviewer')}_${cleanSegment(activeSubStage?.name ?? 'Files')}.zip`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            notify(`Downloaded ZIP with ${entries.length} PDF(s).`, 'success');
+          } catch (err) {
+            notify(err instanceof Error ? err.message : 'ZIP export failed.', 'error');
+          } finally {
+            setExportingDocs(null);
+          }
+        };
+
+        const handleExportLinks = async (format: 'excel' | 'pdf') => {
+          if (!activeSubStage || filteredStageSubs.length === 0) {
+            notify('No uploaded files to export.', 'info');
+            return;
+          }
+          setExportingDocs(format);
+          try {
+            const cols = [
+              { header: 'Reviewer', key: 'reviewer' },
+              { header: 'Team / Project ID', key: 'team_id' },
+              { header: 'Team Name', key: 'team_name' },
+              { header: 'Published Review', key: 'stage' },
+              { header: 'Document Type', key: 'doc_type' },
+              { header: 'Uploaded File (Click to Open)', key: 'file_name' },
+              { header: 'Status', key: 'status' },
+              { header: 'Uploaded At', key: 'uploaded_at' },
+            ];
+            const exportRows: Array<Record<string, unknown> & { _links?: Record<string, string> }> = [];
+            for (const sub of filteredStageSubs) {
+              const tm = assignedTeams.find((t) => t.team.id === sub.team_id);
+              const signedUrl = await getSubmissionExportUrl(sub.file_path);
+              exportRows.push({
+                reviewer: myReviewer ? `${myReviewer.faculty_name} (${myReviewer.faculty_id})` : 'Reviewer',
+                team_id: tm?.project?.project_code ?? tm?.team.final_team_id ?? '—',
+                team_name: tm?.team.team_name ?? '—',
+                stage: activeSubStage.name,
+                doc_type: sub.document_label,
+                file_name: sub.file_name,
+                status: sub.status.replace(/_/g, ' '),
+                uploaded_at: formatDateTime(sub.uploaded_at),
+                _links: { file_name: signedUrl },
+              });
+            }
+            if (format === 'excel') {
+              exportToExcelWithLinks(`Uploaded_Files_${activeSubStage.name.replace(/\s+/g, '_')}`, activeSubStage.name, cols, exportRows);
+            } else {
+              exportToPDFWithLinks(
+                `Uploaded_Files_${activeSubStage.name.replace(/\s+/g, '_')}`,
+                `Uploaded Files — ${activeSubStage.name}`,
+                `Reviewer: ${myReviewer?.faculty_name ?? session.user.full_name}`,
+                cols,
+                exportRows
+              );
+            }
+            notify(`Exported ${format.toUpperCase()} with clickable PDF links!`, 'success');
+          } catch (err) {
+            notify(err instanceof Error ? err.message : 'Export failed.', 'error');
+          } finally {
+            setExportingDocs(null);
+          }
         };
 
         return (
@@ -2784,9 +2913,17 @@ export function ReviewerPortal() {
                   Review PDFs grouped by section for verification.
                 </p>
               </div>
-              <button type="button" onClick={exportUploadedFiles} className={BTN_PRIMARY}>
-                <Download className="w-4 h-4" /> Export Excel
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" disabled={exportingDocs !== null} onClick={() => void handleDownloadZip()} className={BTN_PRIMARY}>
+                  <Download className="w-4 h-4" /> {exportingDocs === 'zip' ? 'Zipping...' : 'Download ZIP'}
+                </button>
+                <button type="button" disabled={exportingDocs !== null} onClick={() => void handleExportLinks('excel')} className={BTN_OUTLINE}>
+                  <FileSpreadsheet className="w-4 h-4" /> {exportingDocs === 'excel' ? 'Exporting...' : 'Excel (Links)'}
+                </button>
+                <button type="button" disabled={exportingDocs !== null} onClick={() => void handleExportLinks('pdf')} className={BTN_SECONDARY}>
+                  <Download className="w-4 h-4" /> {exportingDocs === 'pdf' ? 'Exporting...' : 'PDF (Links)'}
+                </button>
+              </div>
             </div>
 
             {/* Stage pills + Scheduled pill */}
@@ -3171,6 +3308,9 @@ export function ReviewerPortal() {
         {viewingTeam && (
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap gap-2">
+              {viewingTeam.team.final_team_id && (
+                <Badge tone="primary" mono>Original Team ID: {viewingTeam.team.final_team_id}</Badge>
+              )}
               {viewingTeam.project ? (
                 <Badge tone="success" mono>Final Project ID: {viewingTeam.project.project_code}</Badge>
               ) : (
@@ -3180,6 +3320,7 @@ export function ReviewerPortal() {
                 {viewingTeam.teamStatus} ({viewingTeam.members.length}/{viewingTeam.team.max_capacity})
               </Badge>
             </div>
+            <TeamProjectTimeline team={viewingTeam.team} project={viewingTeam.project} />
             {viewingTeam.project && (
               <>
                 <div>
@@ -3189,6 +3330,81 @@ export function ReviewerPortal() {
                 <div className="p-3.5 rounded-md bg-surface-canvas border border-outline-subtle">
                   <p className="font-label text-[11px] uppercase text-primary">Abstract</p>
                   <p className="font-body text-body-sm text-on-surface mt-1 whitespace-pre-wrap">{viewingTeam.project.abstract}</p>
+                </div>
+                <div className="p-3.5 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-label text-[11px] uppercase text-primary">Project Verification</span>
+                    <Badge
+                      tone={
+                        viewingTeam.project.verification_status === 'verified'
+                          ? 'success'
+                          : viewingTeam.project.verification_status === 'rejected'
+                          ? 'error'
+                          : 'warning'
+                      }
+                    >
+                      {viewingTeam.project.verification_status === 'verified'
+                        ? 'Confirmed'
+                        : viewingTeam.project.verification_status === 'rejected'
+                        ? 'Revision Requested'
+                        : 'Pending Verification'}
+                    </Badge>
+                  </div>
+                  {viewingTeam.project.verification_status !== 'verified' && (
+                    <>
+                      <input
+                        type="text"
+                        value={projectRemarks}
+                        onChange={(e) => setProjectRemarks(e.target.value)}
+                        placeholder="Optional verification remarks or revision feedback..."
+                        className={INPUT_CLS}
+                      />
+                      <div className="flex flex-wrap gap-2 justify-end">
+                        <button
+                          type="button"
+                          disabled={verifyingProjectId === viewingTeam.project.id}
+                          onClick={async () => {
+                            setVerifyingProjectId(viewingTeam.project!.id);
+                            try {
+                              await reviewProjectRequest(viewingTeam.project!.id, 'rejected', projectRemarks);
+                              setProjectRemarks('');
+                              setViewingTeam(null);
+                              await refresh();
+                              notify('Revision requested for project.', 'info');
+                            } catch (err) {
+                              notify(err instanceof Error ? err.message : 'Action failed.', 'error');
+                            } finally {
+                              setVerifyingProjectId(null);
+                            }
+                          }}
+                          className="px-3.5 py-1.5 rounded-full bg-error-container text-error font-label text-[11px]"
+                        >
+                          Request Revision
+                        </button>
+                        <button
+                          type="button"
+                          disabled={verifyingProjectId === viewingTeam.project.id}
+                          onClick={async () => {
+                            setVerifyingProjectId(viewingTeam.project!.id);
+                            try {
+                              await reviewProjectRequest(viewingTeam.project!.id, 'verified', projectRemarks);
+                              setProjectRemarks('');
+                              setViewingTeam(null);
+                              await refresh();
+                              notify(`Confirmed project ${viewingTeam.project!.project_code}!`, 'success');
+                            } catch (err) {
+                              notify(err instanceof Error ? err.message : 'Verification failed.', 'error');
+                            } finally {
+                              setVerifyingProjectId(null);
+                            }
+                          }}
+                          className={BTN_PRIMARY}
+                        >
+                          Verify &amp; Confirm Project
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
               </>
             )}

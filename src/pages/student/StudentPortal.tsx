@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { PortalShell, type NavItem } from '../../components/layout/PortalShell';
 import { CriteriaScoreBreakdown } from '../../components/shared/EvaluationCriteriaForm';
+import { TeamProjectTimeline } from '../../components/shared/TeamProjectTimeline';
 import { NotificationsPage, ProfilePage, SupportTicketsPage } from '../../components/shared/SharedPages';
 import {
   Badge,
@@ -371,6 +372,7 @@ export function StudentPortal() {
         description: editDesc,
         abstract: editAbstract,
         domain: editDomain,
+        resubmit: myTeamData.project?.verification_status === 'rejected',
       });
       setEditProjectOpen(false);
       await refresh();
@@ -442,10 +444,13 @@ export function StudentPortal() {
     if (!myTeamData) return;
     setFinalizingTeam(true);
     try {
-      await finalizeTeam(myTeamData.team.id);
+      const res = await finalizeTeam(myTeamData.team.id);
       setConfirmFinalizeOpen(false);
       await refresh();
-      notify(`Team "${myTeamData.team.team_name}" finalized! Membership is now locked and Project Creation is enabled.`, 'success');
+      notify(
+        `Team "${myTeamData.team.team_name}" finalized!${res.final_team_id ? ` Original Team ID: ${res.final_team_id}.` : ''} You can now create your project.`,
+        'success'
+      );
       setActiveView('my-project');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Unable to finalize team.', 'error');
@@ -693,9 +698,11 @@ export function StudentPortal() {
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="flex flex-col gap-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    {!myTeamData.team.is_finalized && (
+                    {!myTeamData.team.is_finalized ? (
                       <Badge tone="primary" mono>Team ID: {myTeamData.team.team_code}</Badge>
-                    )}
+                    ) : myTeamData.team.final_team_id ? (
+                      <Badge tone="primary" mono>Original Team ID: {myTeamData.team.final_team_id}</Badge>
+                    ) : null}
                     {(myStudent?.section || myStudent?.bucket) && (
                       <Badge tone="neutral">
                         {myStudent.section ? `Section ${myStudent.section}` : myStudent.bucket}
@@ -732,6 +739,7 @@ export function StudentPortal() {
                   )}
                 </div>
               </div>
+              <TeamProjectTimeline team={myTeamData.team} project={myTeamData.project} />
 
               <div className="pt-3 border-t border-outline-subtle flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2 text-[12px]">
@@ -1049,11 +1057,25 @@ export function StudentPortal() {
                 <div className="flex flex-col gap-2 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge tone="success" mono>Final Project ID: {myTeamData.project.project_code}</Badge>
-                    {!myTeamData.team.is_finalized && (
-                      <Badge tone="primary" mono>Team ID: {myTeamData.team.team_code}</Badge>
+                    {myTeamData.team.final_team_id && (
+                      <Badge tone="primary" mono>Original Team ID: {myTeamData.team.final_team_id}</Badge>
                     )}
                     <Badge tone="primary">{myTeamData.project.domain || 'General Innovation'}</Badge>
-                    <Badge tone={projectStatusTone(myTeamData.projectStatus)}>{myTeamData.projectStatus}</Badge>
+                    <Badge
+                      tone={
+                        myTeamData.project.verification_status === 'verified'
+                          ? 'success'
+                          : myTeamData.project.verification_status === 'rejected'
+                          ? 'error'
+                          : 'warning'
+                      }
+                    >
+                      {myTeamData.project.verification_status === 'verified'
+                        ? 'Confirmed by Reviewer'
+                        : myTeamData.project.verification_status === 'rejected'
+                        ? 'Revision Requested'
+                        : 'Pending Reviewer Verification'}
+                    </Badge>
                   </div>
                   <h1 className="font-headline text-display-md-mobile sm:text-headline-lg text-on-surface">
                     {myTeamData.project.title}
@@ -1061,15 +1083,22 @@ export function StudentPortal() {
                   <p className="font-body text-body-sm text-on-surface-muted">
                     Team: <strong className="text-on-surface">{myTeamData.team.team_name}</strong> • Updated {formatDate(myTeamData.project.updated_at)}
                   </p>
+                  {myTeamData.project.reviewer_remarks && (
+                    <p className="font-body text-body-sm text-on-surface bg-surface-canvas px-3 py-2 rounded-lg border border-outline-subtle">
+                      <strong>Reviewer Remarks:</strong> {myTeamData.project.reviewer_remarks}
+                    </p>
+                  )}
                 </div>
                 {myMembership?.is_leader ? (
                   <button type="button" onClick={handleOpenEditProject} className={BTN_OUTLINE}>
-                    <Edit3 className="w-4 h-4" /> Edit Project
+                    <Edit3 className="w-4 h-4" /> {myTeamData.project.verification_status === 'rejected' ? 'Edit & Resubmit' : 'Edit Project'}
                   </button>
                 ) : (
                   <Badge tone="neutral">View Only</Badge>
                 )}
               </div>
+
+              <TeamProjectTimeline team={myTeamData.team} project={myTeamData.project} />
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-outline-subtle">
                 <div className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle">
@@ -1218,16 +1247,20 @@ export function StudentPortal() {
                   )}
                   {myMark?.feedback && <p className="text-body-sm text-on-surface-muted"><strong className="text-on-surface">Feedback:</strong> {myMark.feedback}</p>}
 
-                  {myTeamData && (!myTeamData.team.is_finalized || !myTeamData.project) && (
+                  {myTeamData && (!myTeamData.team.is_finalized || !myTeamData.project || myTeamData.project.verification_status !== 'verified') && (
                     <div className="pt-3 border-t border-outline-subtle flex items-center justify-between gap-2">
                       <span className="font-body text-[12px] text-on-warning-container">
-                        Finalize your team &amp; create your project to unlock PDF uploads.
+                        {!myTeamData.team.is_finalized
+                          ? 'Finalize your team & create your project to unlock PDF uploads.'
+                          : !myTeamData.project
+                          ? 'Create your project and wait for reviewer confirmation to unlock PDF uploads.'
+                          : 'Waiting for your reviewer to verify & confirm your project.'}
                       </span>
                       <Badge tone="warning">Upload Locked</Badge>
                     </div>
                   )}
 
-                  {myTeamData && myTeamData.team.is_finalized && myTeamData.project && (stage.required_files ?? ['Review PDF']).map((docLabel) => {
+                  {myTeamData && myTeamData.team.is_finalized && myTeamData.project?.verification_status === 'verified' && (stage.required_files ?? ['Review PDF']).map((docLabel) => {
                     const existing = submissions.find((s) => s.document_label === docLabel) ?? (docLabel === 'Review PDF' ? submissions[0] : undefined);
                     const upKey = `${stage.id}:${docLabel}`;
                     return (

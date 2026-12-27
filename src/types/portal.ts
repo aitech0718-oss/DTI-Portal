@@ -68,6 +68,7 @@ export interface Student {
 export interface Team {
   id: string;
   team_code: string; // 5-6 char alphanumeric for student joining ONLY (never shown to faculty)
+  final_team_id?: string | null; // Original Team ID generated upon finalization (e.g., IT-2026-001)
   team_name: string;
   department: string;
   max_capacity: number;
@@ -131,6 +132,10 @@ export interface Project {
   current_stage: number;
   progress_percent: number;
   status: string;
+  verification_status?: 'pending_verification' | 'verified' | 'rejected';
+  verified_by?: string | null;
+  verified_at?: string | null;
+  reviewer_remarks?: string | null;
   created_at: string;
   updated_at: string;
 }
