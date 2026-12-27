@@ -1008,18 +1008,6 @@ export function ReviewerPortal() {
                       <p className="font-label text-body-sm font-bold text-primary">
                         {t.project?.title ?? 'Project Not Created Yet'}
                       </p>
-                      {t.project && (
-                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                          <Badge tone="neutral">{t.project.project_type || 'Software'}</Badge>
-                          {t.project.theme && <Badge tone="primary">{t.project.theme}</Badge>}
-                          {t.project.domain && <Badge tone="neutral">{t.project.domain}</Badge>}
-                        </div>
-                      )}
-                      {t.project?.abstract && (
-                        <p className="font-body text-[12px] text-on-surface-muted line-clamp-2 mt-1 leading-relaxed">
-                          {t.project.abstract}
-                        </p>
-                      )}
                     </div>
 
                     <p className="font-body text-[11px] text-on-surface-muted leading-snug">

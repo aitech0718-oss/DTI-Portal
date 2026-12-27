@@ -1328,7 +1328,7 @@ export function StudentPortal() {
                 <textarea required rows={6} placeholder="Detailed overview, methodology, novelty, and SDG impact" value={projAbstract} onChange={(e) => setProjAbstract(e.target.value)} className={INPUT_CLS} />
               </label>
               <button type="submit" disabled={creatingProject} className={`${BTN_PRIMARY} self-start`}>
-                <FolderPlus className="w-4 h-4" /> {creatingProject ? 'Creating...' : 'Create Project & Generate Final Project ID'}
+                <Send className="w-4 h-4" /> {creatingProject ? 'Submitting...' : 'Project Request for Verification'}
               </button>
             </form>
           </Card>
