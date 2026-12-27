@@ -356,8 +356,17 @@ export function ReviewerPortal() {
       ? ((myMarks.reduce((s, m) => s + Number(m.marks_obtained), 0) / myMarks.reduce((s, m) => s + Number(m.max_marks), 0)) * 100).toFixed(1)
       : '—';
 
+  const adminAuthIds = useMemo(
+    () => new Set(db.profiles.filter((p) => p.role === 'admin').map((p) => p.auth_user_id)),
+    [db.profiles]
+  );
+
   const myHistory = db.evaluation_history
-    .filter((h) => myEvaluations.some((e) => e.id === h.evaluation_id))
+    .filter(
+      (h) =>
+        myEvaluations.some((e) => e.id === h.evaluation_id) &&
+        !(h.changed_by && adminAuthIds.has(h.changed_by))
+    )
     .sort((a, b) => new Date(b.changed_at).getTime() - new Date(a.changed_at).getTime());
 
   const myInstructions = db.instructions.filter((i) => !i.team_id || assignedTeamIds.has(i.team_id));
@@ -2111,11 +2120,7 @@ export function ReviewerPortal() {
           db.attendance.some((a) => a.stage_id === effectiveAttStageId && a.student_id === t.student.id)
         );
         const isAlreadySaved = saveableTargets.length > 0 && savedForTarget.length === saveableTargets.length;
-        const showMinimized = isAlreadySaved && !attEditing;
-
-        const presentCnt = saveableTargets.filter((t) => (attDrafts[t.student.id]?.status ?? 'present') === 'present').length;
-        const absentCnt = saveableTargets.filter((t) => attDrafts[t.student.id]?.status === 'absent').length;
-        const excusedCnt = saveableTargets.filter((t) => attDrafts[t.student.id]?.status === 'excused').length;
+        const showList = attEditing;
 
         const handleSaveAttendanceClick = async () => {
           if (!isReviewDateToday) {
@@ -2177,20 +2182,26 @@ export function ReviewerPortal() {
                   <div className="inline-flex items-center p-1 rounded-full bg-surface-canvas border border-outline-subtle">
                     <button
                       type="button"
-                      onClick={() => setAttMode('review')}
+                      onClick={() => {
+                        setAttMode('review');
+                        setAttEditing(false);
+                      }}
                       className={`px-3 py-1 rounded-full font-label text-[11px] ${attMode === 'review' ? 'bg-primary text-on-primary' : 'text-on-surface-muted'}`}
                     >
                       Review-wise
                     </button>
                     <button
                       type="button"
-                      onClick={() => setAttMode('team')}
+                      onClick={() => {
+                        setAttMode('team');
+                        setAttEditing(false);
+                      }}
                       className={`px-3 py-1 rounded-full font-label text-[11px] ${attMode === 'team' ? 'bg-primary text-on-primary' : 'text-on-surface-muted'}`}
                     >
                       Team-wise
                     </button>
                   </div>
-                  {publishedSchedules.length > 0 && (
+                  {publishedSchedules.length > 0 && attMode === 'team' && (
                     <select
                       value={effectiveAttStageId}
                       onChange={(e) => {
@@ -2211,7 +2222,7 @@ export function ReviewerPortal() {
                       })}
                     </select>
                   )}
-                  {attMode === 'team' && (
+                  {attMode === 'team' && showList && (
                     <select value={attTeamId} onChange={(e) => setAttTeamId(e.target.value)} className="w-full sm:w-auto px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
                       {assignedTeams.map((t) => (
                         <option key={t.team.id} value={t.team.id}>
@@ -2234,33 +2245,131 @@ export function ReviewerPortal() {
                   </button>
                 }
               />
+            ) : !showList && attMode === 'review' ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {publishedSchedules.map((sch) => {
+                  const stg = stages.find((s) => s.id === sch.stage_id);
+                  const teamStudents = assignedStudents.filter((s) => Boolean(s.team?.id));
+                  const attRecs = teamStudents
+                    .map((s) => db.attendance.find((a) => a.stage_id === sch.stage_id && a.student_id === s.student.id))
+                    .filter((a): a is NonNullable<typeof a> => Boolean(a));
+                  const savedCount = attRecs.length;
+                  const pCnt = attRecs.filter((a) => a.status === 'present').length;
+                  const aCnt = attRecs.filter((a) => a.status === 'absent').length;
+                  const eCnt = attRecs.filter((a) => a.status === 'excused').length;
+                  const isToday = todayIso === sch.scheduled_date;
+                  const allMarked = teamStudents.length > 0 && savedCount === teamStudents.length;
+
+                  return (
+                    <Card key={sch.id} className="p-5 flex flex-col justify-between gap-3.5">
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h2 className="font-headline text-title-md text-on-surface">
+                              {stg?.name ?? 'Review'} — {stg?.subtitle ?? ''}
+                            </h2>
+                            <p className="font-mono text-[12px] text-primary mt-0.5 tabular-nums">
+                              {formatDate(sch.scheduled_date)} • {sch.start_time} – {sch.end_time}
+                            </p>
+                            <p className="font-body text-[12px] text-on-surface-muted">{sch.venue}</p>
+                          </div>
+                          <Badge tone={allMarked ? 'success' : isToday ? 'primary' : 'warning'}>
+                            {allMarked ? 'Attendance Saved' : isToday ? 'Open Today' : 'Scheduled'}
+                          </Badge>
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                          <span className="text-on-surface-muted">
+                            Marked: <strong className="text-on-surface">{savedCount} / {teamStudents.length}</strong>
+                          </span>
+                          <span className="text-on-surface-muted">
+                            Present: <strong className="text-success">{pCnt}</strong> • Absent: <strong className="text-error">{aCnt}</strong> • Excused: <strong className="text-on-warning-container">{eCnt}</strong>
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="pt-2.5 border-t border-outline-subtle flex items-center justify-between gap-2">
+                        <span className="font-body text-[11px] text-on-surface-muted">
+                          {assignedStudents.length} assigned student(s)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttStageId(sch.stage_id);
+                            setAttDate(sch.scheduled_date);
+                            setAttEditing(true);
+                          }}
+                          className={allMarked ? BTN_OUTLINE : BTN_PRIMARY}
+                        >
+                          <Pencil className="w-3.5 h-3.5" /> {allMarked ? 'Edit Attendance' : 'Mark Attendance'}
+                        </button>
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            ) : !showList && attMode === 'team' ? (
+              assignedTeams.length === 0 ? (
+                <EmptyState icon={<Users className="w-5 h-5" />} title="No teams available" description="Teams assigned to you will appear here." />
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {assignedTeams.map((t) => {
+                    const activeStg = stages.find((s) => s.id === effectiveAttStageId);
+                    const attRecs = t.members
+                      .map((m) => db.attendance.find((a) => a.stage_id === effectiveAttStageId && a.student_id === m.student.id))
+                      .filter((a): a is NonNullable<typeof a> => Boolean(a));
+                    const savedCount = attRecs.length;
+                    const pCnt = attRecs.filter((a) => a.status === 'present').length;
+                    const aCnt = attRecs.filter((a) => a.status === 'absent').length;
+                    const eCnt = attRecs.filter((a) => a.status === 'excused').length;
+                    const allMarked = t.members.length > 0 && savedCount === t.members.length;
+
+                    return (
+                      <Card key={t.team.id} className="p-4 sm:p-5 flex flex-col justify-between gap-3">
+                        <div className="flex flex-col gap-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <Badge tone="primary" mono>{t.project?.project_code ?? 'Project Pending'}</Badge>
+                            <Badge tone={allMarked ? 'success' : isReviewDateToday ? 'primary' : 'warning'}>
+                              {allMarked ? 'Saved' : isReviewDateToday ? 'Open Today' : 'Scheduled'}
+                            </Badge>
+                          </div>
+                          <div>
+                            <h2 className="font-headline text-title-md text-on-surface truncate">{t.team.team_name}</h2>
+                            <p className="font-body text-[12px] text-on-surface-muted truncate">
+                              {t.project?.title ?? 'Project Not Created'}
+                            </p>
+                          </div>
+                          <div className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle text-[12px] flex flex-col gap-1">
+                            <div className="flex items-center justify-between">
+                              <span className="font-label text-primary font-bold">{activeStg?.name ?? 'Review'}</span>
+                              <span className="font-mono text-[11px] text-on-surface-muted">{formatDate(effectiveAttDate)}</span>
+                            </div>
+                            <p className="text-on-surface-muted">
+                              Present: <strong className="text-success">{pCnt}</strong> • Absent: <strong className="text-error">{aCnt}</strong> • Excused: <strong className="text-on-warning-container">{eCnt}</strong>
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="pt-2.5 border-t border-outline-subtle flex items-center justify-between gap-2">
+                          <span className="font-body text-[11px] text-on-surface-muted">{t.members.length} member(s)</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAttTeamId(t.team.id);
+                              setAttEditing(true);
+                            }}
+                            className={allMarked ? BTN_OUTLINE : BTN_PRIMARY}
+                          >
+                            <Pencil className="w-3.5 h-3.5" /> {allMarked ? 'Edit Attendance' : 'Mark Attendance'}
+                          </button>
+                        </div>
+                      </Card>
+                    );
+                  })}
+                </div>
+              )
             ) : targetStudents.length === 0 ? (
               <EmptyState icon={<UserCheck className="w-5 h-5" />} title="No students available" description="Students assigned to you will appear here for attendance." />
-            ) : showMinimized ? (
-              <Card className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <span className="w-10 h-10 rounded-full bg-success-container text-success flex items-center justify-center shrink-0">
-                    <CheckCircle2 className="w-5 h-5" />
-                  </span>
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge tone="success">Attendance Saved</Badge>
-                      <span className="font-mono text-[12px] text-primary font-semibold">{formatDate(effectiveAttDate)}</span>
-                    </div>
-                    <p className="font-body text-body-sm text-on-surface-muted mt-1">
-                      Present: <strong className="text-success">{presentCnt}</strong> • Absent: <strong className="text-error">{absentCnt}</strong> • Excused: <strong className="text-on-warning-container">{excusedCnt}</strong>
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  disabled={!isReviewDateToday}
-                  onClick={() => setAttEditing(true)}
-                  className={BTN_OUTLINE}
-                >
-                  <Pencil className="w-4 h-4" /> Edit Attendance
-                </button>
-              </Card>
             ) : (
               <Card className="p-4 flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -2272,7 +2381,8 @@ export function ReviewerPortal() {
                     <div className="flex items-center gap-2 text-body-sm">
                       <Calendar className="w-4 h-4 shrink-0" />
                       <span>
-                        Scheduled Review Date: <strong>{formatDate(effectiveAttDate)}</strong>
+                        {stages.find((s) => s.id === effectiveAttStageId)?.name ?? 'Review'} •{' '}
+                        <strong>{formatDate(effectiveAttDate)}</strong>
                         {!isReviewDateToday && ' — Attendance can only be marked on the scheduled review date.'}
                       </span>
                     </div>
@@ -2281,11 +2391,9 @@ export function ReviewerPortal() {
                     </Badge>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    {isAlreadySaved && (
-                      <button type="button" onClick={() => setAttEditing(false)} className={BTN_OUTLINE}>
-                        Cancel
-                      </button>
-                    )}
+                    <button type="button" onClick={() => setAttEditing(false)} className={BTN_OUTLINE}>
+                      Back to Cards
+                    </button>
                     <button
                       type="button"
                       disabled={!isReviewDateToday || saveableTargets.length === 0}

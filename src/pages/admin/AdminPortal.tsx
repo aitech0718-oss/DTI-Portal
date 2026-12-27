@@ -45,7 +45,15 @@ import {
   ViewToggle,
 } from '../../components/ui/Primitives';
 import { usePortal } from '../../context/PortalContext';
-import { exportToExcel, exportToPDF, formatDate, formatDateTime } from '../../lib/exportUtils';
+import {
+  createZipBlob,
+  exportToExcel,
+  exportToExcelWithLinks,
+  exportToPDF,
+  exportToPDFWithLinks,
+  formatDate,
+  formatDateTime,
+} from '../../lib/exportUtils';
 import { getCriteriaForStage } from '../../lib/reviewCriteria';
 import {
   adminAddStudentToTeam,
@@ -56,6 +64,7 @@ import {
   adminCreateStudent,
   adminRemoveStudentFromTeam,
   adminResetUserPassword,
+  adminSetStudentMarkPublished,
   adminToggleGlobalFormationLock,
   adminToggleTeamLock,
   adminToggleUserActive,
@@ -66,6 +75,7 @@ import {
   getEnrichedReviewers,
   getEnrichedStudents,
   getEnrichedTeams,
+  getSubmissionPreviewUrl,
   isFormationLocked,
   reviewSubmission,
   saveAttendance,
@@ -188,8 +198,11 @@ export function AdminPortal() {
 
   // Filters
   const [marksSearch, setMarksSearch] = useState('');
+  const [togglingMarkId, setTogglingMarkId] = useState<string | null>(null);
   const [attFilter, setAttFilter] = useState('ALL');
   const [docFilter, setDocFilter] = useState('ALL');
+  const [docRevFilter, setDocRevFilter] = useState('ALL');
+  const [exportingDocs, setExportingDocs] = useState<string | null>(null);
 
   const students = useMemo(() => (db ? getEnrichedStudents(db) : []), [db]);
   const reviewers = useMemo(() => (db ? getEnrichedReviewers(db) : []), [db]);
@@ -1457,9 +1470,45 @@ export function AdminPortal() {
                       <p className="font-mono text-[11px] text-on-surface-muted">{row.stu?.student.roll_number} • {row.stg.name}</p>
                     </div>
                     <CriteriaScoreBreakdown stage={row.stg} criteriaScores={row.m.criteria_scores} total={row.m.marks_obtained} maxMarks={row.m.max_marks} />
-                    <button type="button" onClick={() => openCorrect(row)} className={`${BTN_OUTLINE} self-end`}>
-                      Correct Marks
-                    </button>
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-outline-subtle">
+                      <button
+                        type="button"
+                        disabled={togglingMarkId === row.m.id}
+                        onClick={async () => {
+                          setTogglingMarkId(row.m.id);
+                          try {
+                            await adminSetStudentMarkPublished(row.m.id, row.m.evaluation_id, !row.m.is_published);
+                            await refresh();
+                            notify(
+                              `${row.stu?.student.student_name ?? 'Student'} mark ${row.m.is_published ? 'unpublished' : 'published'}.`,
+                              row.m.is_published ? 'info' : 'success'
+                            );
+                          } catch (err) {
+                            notify(err instanceof Error ? err.message : 'Failed to update publish status.', 'error');
+                          } finally {
+                            setTogglingMarkId(null);
+                          }
+                        }}
+                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full font-label text-[11px] transition-colors ${
+                          row.m.is_published
+                            ? 'bg-warning-container text-on-warning-container hover:bg-warning hover:text-on-warning'
+                            : 'bg-success-container text-success hover:bg-success hover:text-on-success'
+                        }`}
+                      >
+                        {togglingMarkId === row.m.id
+                          ? 'Updating...'
+                          : row.m.is_published
+                          ? 'Unpublish'
+                          : 'Publish'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openCorrect(row)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-primary-container text-primary font-label text-[11px] hover:bg-primary hover:text-on-primary transition-colors"
+                      >
+                        <Pencil className="w-3 h-3" /> Correct Marks
+                      </button>
+                    </div>
                   </Card>
                 ))}
               </div>
@@ -1473,7 +1522,7 @@ export function AdminPortal() {
                       <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Student</th>
                       <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Total</th>
                       <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Status</th>
-                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted text-right">Action</th>
+                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-outline-subtle">
@@ -1484,8 +1533,42 @@ export function AdminPortal() {
                         <td className="px-4 py-2.5 font-body text-[12px]">{row.stu?.student.student_name} ({row.stu?.student.roll_number})</td>
                         <td className="px-4 py-2.5 font-mono text-mono-sm tabular-nums">{row.m.marks_obtained} / {row.m.max_marks}</td>
                         <td className="px-4 py-2.5"><Badge tone={row.m.is_published ? 'success' : 'warning'}>{row.m.is_published ? 'Published' : 'Draft'}</Badge></td>
-                        <td className="px-4 py-2.5 text-right">
-                          <button type="button" onClick={() => openCorrect(row)} className="font-label text-label-sm text-primary hover:underline">Correct</button>
+                        <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              disabled={togglingMarkId === row.m.id}
+                              onClick={async () => {
+                                setTogglingMarkId(row.m.id);
+                                try {
+                                  await adminSetStudentMarkPublished(row.m.id, row.m.evaluation_id, !row.m.is_published);
+                                  await refresh();
+                                  notify(
+                                    `${row.stu?.student.student_name ?? 'Student'} mark ${row.m.is_published ? 'unpublished' : 'published'}.`,
+                                    row.m.is_published ? 'info' : 'success'
+                                  );
+                                } catch (err) {
+                                  notify(err instanceof Error ? err.message : 'Failed to update publish status.', 'error');
+                                } finally {
+                                  setTogglingMarkId(null);
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-label text-[11px] transition-colors ${
+                                row.m.is_published
+                                  ? 'bg-warning-container text-on-warning-container hover:bg-warning hover:text-on-warning'
+                                  : 'bg-success-container text-success hover:bg-success hover:text-on-success'
+                              }`}
+                            >
+                              {togglingMarkId === row.m.id ? '...' : row.m.is_published ? 'Unpublish' : 'Publish'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openCorrect(row)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-container text-primary font-label text-[11px] hover:bg-primary hover:text-on-primary transition-colors"
+                            >
+                              <Pencil className="w-3 h-3" /> Correct
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1585,86 +1668,303 @@ export function AdminPortal() {
         </div>
       )}
 
-      {/* ==================== DOCUMENT MANAGEMENT ==================== */}
-      {activeView === 'documents' && (
-        <div className="flex flex-col gap-4">
-          <SectionHeader
-            eyebrow="Signed Review Sheets"
-            title="Document Management"
-            actions={
-              <>
-                <select value={docFilter} onChange={(e) => setDocFilter(e.target.value)} className="px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
-                  <option value="ALL">All Statuses</option>
-                  <option value="pending_verification">Pending</option>
-                  <option value="verified">Verified</option>
-                  <option value="resubmission_requested">Rejected</option>
-                </select>
-                <ViewToggle mode={docViewMode} onChange={setDocViewMode} />
-              </>
+      {/* ==================== DOCUMENT MANAGEMENT (Reviewer-Wise + ZIP + Hyperlinked Excel/PDF) ==================== */}
+      {activeView === 'documents' && (() => {
+        const cleanSegment = (s: string) => s.replace(/[<>:"/\\|?*]+/g, '_').trim() || 'Unknown';
+        const filteredSubs = db.submissions.filter((sub) => {
+          if (docFilter !== 'ALL' && sub.status !== docFilter) return false;
+          const tm = teams.find((t) => t.team.id === sub.team_id);
+          const revId = tm?.reviewer?.id ?? tm?.team.assigned_reviewer_id ?? 'UNASSIGNED';
+          if (docRevFilter !== 'ALL' && revId !== docRevFilter) return false;
+          return true;
+        });
+
+        // Build structured hierarchy: Reviewer -> Team -> Published Review Stage -> Uploaded Files
+        type StageBucket = { stageName: string; stageNumber: number; isPublished: boolean; subs: typeof filteredSubs };
+        type TeamBucket = { teamId: string; teamLabel: string; teamName: string; stages: Map<string, StageBucket> };
+        type ReviewerBucket = { reviewerKey: string; reviewerName: string; facultyId: string; teams: Map<string, TeamBucket> };
+
+        const reviewerMap = new Map<string, ReviewerBucket>();
+        filteredSubs.forEach((sub) => {
+          const tm = teams.find((t) => t.team.id === sub.team_id);
+          const rev = tm?.reviewer ?? (tm?.team.assigned_reviewer_id ? db.reviewers.find((r) => r.id === tm.team.assigned_reviewer_id) ?? null : null);
+          const revKey = rev?.id ?? 'UNASSIGNED';
+          const revName = rev?.faculty_name ?? 'Unassigned Reviewer';
+          const facId = rev?.faculty_id ?? '—';
+
+          if (!reviewerMap.has(revKey)) {
+            reviewerMap.set(revKey, { reviewerKey: revKey, reviewerName: revName, facultyId: facId, teams: new Map() });
+          }
+          const revBucket = reviewerMap.get(revKey)!;
+
+          const teamLabel = tm?.project?.project_code ?? tm?.team.team_code ?? sub.team_id;
+          const teamName = tm?.team.team_name ?? 'Team';
+          if (!revBucket.teams.has(sub.team_id)) {
+            revBucket.teams.set(sub.team_id, { teamId: sub.team_id, teamLabel, teamName, stages: new Map() });
+          }
+          const teamBucket = revBucket.teams.get(sub.team_id)!;
+
+          const stg = stages.find((s) => s.id === sub.stage_id);
+          const isPublished = rev
+            ? db.review_schedules.some((sch) => sch.reviewer_id === rev.id && sch.stage_id === sub.stage_id && sch.status === 'published')
+            : false;
+          const stgKey = sub.stage_id;
+          if (!teamBucket.stages.has(stgKey)) {
+            teamBucket.stages.set(stgKey, {
+              stageName: stg?.name ?? 'Review',
+              stageNumber: stg?.stage_number ?? 99,
+              isPublished,
+              subs: [],
+            });
+          }
+          teamBucket.stages.get(stgKey)!.subs.push(sub);
+        });
+
+        const reviewerGroups = Array.from(reviewerMap.values()).sort((a, b) => a.reviewerName.localeCompare(b.reviewerName));
+
+        const handleDownloadZip = async () => {
+          if (filteredSubs.length === 0) {
+            notify('No uploaded files to zip.', 'info');
+            return;
+          }
+          setExportingDocs('zip');
+          try {
+            const entries: Array<{ path: string; data: Uint8Array }> = [];
+            for (const sub of filteredSubs) {
+              const tm = teams.find((t) => t.team.id === sub.team_id);
+              const rev = tm?.reviewer ?? (tm?.team.assigned_reviewer_id ? db.reviewers.find((r) => r.id === tm.team.assigned_reviewer_id) ?? null : null);
+              const stg = stages.find((s) => s.id === sub.stage_id);
+              const revFolder = cleanSegment(rev ? `${rev.faculty_name} (${rev.faculty_id})` : 'Unassigned Reviewer');
+              const teamFolder = cleanSegment(tm?.project?.project_code ?? tm?.team.team_code ?? sub.team_id);
+              const reviewFolder = cleanSegment(stg?.name ?? 'Review');
+              const fileName = cleanSegment(sub.file_name);
+              const signedUrl = await getSubmissionPreviewUrl(sub.file_path);
+              const resp = await fetch(signedUrl);
+              if (!resp.ok) continue;
+              const buf = new Uint8Array(await resp.arrayBuffer());
+              entries.push({
+                path: `${revFolder}/${teamFolder}/${reviewFolder}/${fileName}`,
+                data: buf,
+              });
             }
-          />
-          {db.submissions.filter((s) => docFilter === 'ALL' || s.status === docFilter).length === 0 ? (
-            <EmptyState icon={<FileText className="w-5 h-5" />} title="No documents uploaded" description="Student PDF submissions will appear here." />
-          ) : docViewMode === 'card' ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {db.submissions.filter((s) => docFilter === 'ALL' || s.status === docFilter).map((sub) => {
-                const tm = db.teams.find((t) => t.id === sub.team_id);
-                const proj = db.projects.find((p) => p.team_id === sub.team_id);
-                const stg = stages.find((s) => s.id === sub.stage_id);
-                return (
-                  <Card key={sub.id} className="p-4 flex flex-col gap-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Badge tone="primary" mono>{proj?.project_code ?? tm?.team_code} • {stg?.name}</Badge>
-                      <Badge tone={sub.status === 'verified' ? 'success' : sub.status === 'resubmission_requested' ? 'error' : 'warning'}>
-                        {sub.status.replace(/_/g, ' ')}
-                      </Badge>
-                    </div>
-                    <p className="font-mono text-mono-sm text-on-surface truncate">{sub.file_name}</p>
-                    <p className="font-body text-[12px] text-on-surface-muted">{sub.document_label} • {tm?.team_name} • {formatDateTime(sub.uploaded_at)}</p>
-                    <div className="flex gap-2 pt-2 border-t border-outline-subtle">
-                      <button type="button" onClick={() => void openPdfPreview(sub.file_path, sub.file_name)} className={BTN_OUTLINE}>Preview</button>
-                      <button type="button" onClick={async () => { await reviewSubmission(session, sub.id, 'verified', 'Verified by Admin Coordinator.'); await refresh(); notify('Verified!', 'success'); }} className="px-3.5 py-1.5 rounded-full bg-success text-on-success font-label text-[11px]">Verify</button>
-                    </div>
-                  </Card>
-                );
-              })}
-            </div>
-          ) : (
-            <Card className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead className="bg-surface-canvas border-b border-outline-subtle">
-                  <tr>
-                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Final Project ID</th>
-                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Stage</th>
-                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">File</th>
-                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Status</th>
-                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-outline-subtle">
-                  {db.submissions.filter((s) => docFilter === 'ALL' || s.status === docFilter).map((sub) => {
-                    const tm = db.teams.find((t) => t.id === sub.team_id);
-                    const proj = db.projects.find((p) => p.team_id === sub.team_id);
-                    const stg = stages.find((s) => s.id === sub.stage_id);
-                    return (
-                      <tr key={sub.id}>
-                        <td className="px-4 py-2.5 font-mono text-[11px] text-primary">{proj?.project_code ?? tm?.team_code}</td>
-                        <td className="px-4 py-2.5 font-body text-[12px]">{stg?.name}</td>
-                        <td className="px-4 py-2.5 font-mono text-[12px]">{sub.file_name}</td>
-                        <td className="px-4 py-2.5"><Badge tone={sub.status === 'verified' ? 'success' : sub.status === 'resubmission_requested' ? 'error' : 'warning'}>{sub.status.replace(/_/g, ' ')}</Badge></td>
-                        <td className="px-4 py-2.5 text-right space-x-2">
-                          <button type="button" onClick={() => void openPdfPreview(sub.file_path, sub.file_name)} className="font-label text-label-sm text-primary hover:underline">Preview</button>
-                          <button type="button" onClick={async () => { await reviewSubmission(session, sub.id, 'verified', 'Verified by Admin.'); await refresh(); }} className="font-label text-label-sm text-success hover:underline">Verify</button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </Card>
-          )}
-        </div>
-      )}
+            if (entries.length === 0) {
+              notify('Could not fetch any PDF files for ZIP.', 'error');
+              return;
+            }
+            const blob = createZipBlob(entries);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `REC_DTI_Uploaded_Files_${new Date().toISOString().slice(0, 10)}.zip`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            notify(`Downloaded ZIP with ${entries.length} PDF(s).`, 'success');
+          } catch (err) {
+            notify(err instanceof Error ? err.message : 'ZIP export failed.', 'error');
+          } finally {
+            setExportingDocs(null);
+          }
+        };
+
+        const handleExportLinks = async (format: 'excel' | 'pdf') => {
+          if (filteredSubs.length === 0) {
+            notify('No uploaded files to export.', 'info');
+            return;
+          }
+          setExportingDocs(format);
+          try {
+            const cols = [
+              { header: 'Reviewer', key: 'reviewer' },
+              { header: 'Team / Project ID', key: 'team_id' },
+              { header: 'Team Name', key: 'team_name' },
+              { header: 'Published Review', key: 'stage' },
+              { header: 'Document Type', key: 'doc_type' },
+              { header: 'Uploaded File (Click to Open)', key: 'file_name' },
+              { header: 'Status', key: 'status' },
+              { header: 'Uploaded At', key: 'uploaded_at' },
+            ];
+            const exportRows: Array<Record<string, unknown> & { _links?: Record<string, string> }> = [];
+            for (const sub of filteredSubs) {
+              const tm = teams.find((t) => t.team.id === sub.team_id);
+              const rev = tm?.reviewer ?? (tm?.team.assigned_reviewer_id ? db.reviewers.find((r) => r.id === tm.team.assigned_reviewer_id) ?? null : null);
+              const stg = stages.find((s) => s.id === sub.stage_id);
+              const signedUrl = await getSubmissionPreviewUrl(sub.file_path);
+              exportRows.push({
+                reviewer: rev ? `${rev.faculty_name} (${rev.faculty_id})` : 'Unassigned',
+                team_id: tm?.project?.project_code ?? tm?.team.team_code ?? '—',
+                team_name: tm?.team.team_name ?? '—',
+                stage: stg?.name ?? '—',
+                doc_type: sub.document_label,
+                file_name: sub.file_name,
+                status: sub.status.replace(/_/g, ' '),
+                uploaded_at: formatDateTime(sub.uploaded_at),
+                _links: { file_name: signedUrl },
+              });
+            }
+            if (format === 'excel') {
+              exportToExcelWithLinks('REC_DTI_Documents_Index', 'Uploaded Documents', cols, exportRows);
+            } else {
+              exportToPDFWithLinks(
+                'REC_DTI_Documents_Index',
+                'Reviewer-Wise Uploaded Documents',
+                `Filter: ${docRevFilter === 'ALL' ? 'All Reviewers' : 'Selected Reviewer'}`,
+                cols,
+                exportRows
+              );
+            }
+            notify(`Exported ${format.toUpperCase()} with clickable PDF links!`, 'success');
+          } catch (err) {
+            notify(err instanceof Error ? err.message : 'Export failed.', 'error');
+          } finally {
+            setExportingDocs(null);
+          }
+        };
+
+        return (
+          <div className="flex flex-col gap-4">
+            <SectionHeader
+              eyebrow="Reviewer-Wise Signed Review Sheets"
+              title={`Document Management (${filteredSubs.length})`}
+              subtitle="Organized by Reviewer → Team / Project ID → Published Review → Uploaded PDFs."
+              actions={
+                <>
+                  <select value={docRevFilter} onChange={(e) => setDocRevFilter(e.target.value)} className="w-full sm:w-auto px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
+                    <option value="ALL">All Reviewers</option>
+                    {reviewers.map((r) => (
+                      <option key={r.reviewer.id} value={r.reviewer.id}>{r.reviewer.faculty_id} — {r.reviewer.faculty_name}</option>
+                    ))}
+                  </select>
+                  <select value={docFilter} onChange={(e) => setDocFilter(e.target.value)} className="w-full sm:w-auto px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
+                    <option value="ALL">All Statuses</option>
+                    <option value="pending_verification">Pending</option>
+                    <option value="verified">Verified</option>
+                    <option value="resubmission_requested">Rejected</option>
+                  </select>
+                  <button type="button" disabled={exportingDocs !== null} onClick={() => void handleDownloadZip()} className={BTN_PRIMARY}>
+                    <Download className="w-4 h-4" /> {exportingDocs === 'zip' ? 'Zipping...' : 'Download ZIP'}
+                  </button>
+                  <button type="button" disabled={exportingDocs !== null} onClick={() => void handleExportLinks('excel')} className={BTN_OUTLINE}>
+                    <FileSpreadsheet className="w-4 h-4" /> {exportingDocs === 'excel' ? 'Exporting...' : 'Excel (Links)'}
+                  </button>
+                  <button type="button" disabled={exportingDocs !== null} onClick={() => void handleExportLinks('pdf')} className={BTN_SECONDARY}>
+                    <Download className="w-4 h-4" /> {exportingDocs === 'pdf' ? 'Exporting...' : 'PDF (Links)'}
+                  </button>
+                  <ViewToggle mode={docViewMode} onChange={setDocViewMode} />
+                </>
+              }
+            />
+
+            {reviewerGroups.length === 0 ? (
+              <EmptyState icon={<FileText className="w-5 h-5" />} title="No documents uploaded" description="Student PDF submissions will appear here grouped by reviewer." />
+            ) : (
+              <div className="flex flex-col gap-4">
+                {reviewerGroups.map((revGroup) => {
+                  const teamBuckets = Array.from(revGroup.teams.values()).sort((a, b) => a.teamLabel.localeCompare(b.teamLabel));
+                  const totalRevDocs = teamBuckets.reduce(
+                    (sum, tb) => sum + Array.from(tb.stages.values()).reduce((s2, sb) => s2 + sb.subs.length, 0),
+                    0
+                  );
+                  return (
+                    <Card key={revGroup.reviewerKey} className="p-4 sm:p-5 flex flex-col gap-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-outline-subtle">
+                        <div className="flex items-center gap-2.5">
+                          <Badge tone="primary" mono>{revGroup.facultyId}</Badge>
+                          <h2 className="font-headline text-headline-md text-on-surface">{revGroup.reviewerName}</h2>
+                        </div>
+                        <Badge tone="neutral">{teamBuckets.length} Team(s) • {totalRevDocs} File(s)</Badge>
+                      </div>
+
+                      <div className="flex flex-col gap-3">
+                        {teamBuckets.map((tb) => {
+                          const stageBuckets = Array.from(tb.stages.values()).sort((a, b) => a.stageNumber - b.stageNumber);
+                          return (
+                            <div key={tb.teamId} className="p-3.5 rounded-xl bg-surface-canvas/70 border border-outline-subtle flex flex-col gap-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <Badge tone="success" mono>{tb.teamLabel}</Badge>
+                                  <span className="font-headline text-title-md text-on-surface">{tb.teamName}</span>
+                                </div>
+                              </div>
+
+                              {stageBuckets.map((sb) => (
+                                <div key={sb.stageName} className="pl-3 border-l-2 border-primary/30 flex flex-col gap-2">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-label text-body-sm font-bold text-primary">{sb.stageName}</span>
+                                    <Badge tone={sb.isPublished ? 'success' : 'neutral'}>
+                                      {sb.isPublished ? 'Published Review' : 'Unpublished Stage'}
+                                    </Badge>
+                                  </div>
+
+                                  {docViewMode === 'card' ? (
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                      {sb.subs.map((sub) => (
+                                        <div key={sub.id} className="p-3 rounded-lg bg-surface border border-outline-subtle flex flex-wrap items-center justify-between gap-2">
+                                          <div className="min-w-0">
+                                            <p className="font-label text-[11px] uppercase text-on-surface-muted">{sub.document_label}</p>
+                                            <p className="font-mono text-[12px] text-primary font-medium truncate">{sub.file_name}</p>
+                                            <p className="font-body text-[11px] text-on-surface-muted">{formatDateTime(sub.uploaded_at)}</p>
+                                          </div>
+                                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                            <Badge tone={sub.status === 'verified' ? 'success' : sub.status === 'resubmission_requested' ? 'error' : 'warning'}>
+                                              {sub.status.replace(/_/g, ' ')}
+                                            </Badge>
+                                            <button type="button" onClick={() => void openPdfPreview(sub.file_path, sub.file_name)} className="px-3 py-1 rounded-full bg-surface border border-outline text-primary font-label text-[11px] hover:bg-primary-container">
+                                              Preview
+                                            </button>
+                                            {sub.status !== 'verified' && (
+                                              <button type="button" onClick={async () => { await reviewSubmission(session, sub.id, 'verified', 'Verified by Admin.'); await refresh(); notify('Verified!', 'success'); }} className="px-3 py-1 rounded-full bg-success-container text-success font-label text-[11px] hover:bg-success hover:text-on-success">
+                                                Verify
+                                              </button>
+                                            )}
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <div className="overflow-x-auto rounded-lg border border-outline-subtle bg-surface">
+                                      <table className="w-full text-left border-collapse">
+                                        <thead className="bg-surface-canvas border-b border-outline-subtle">
+                                          <tr>
+                                            <th className="px-3 py-2 font-label text-[11px] uppercase text-on-surface-muted">Document</th>
+                                            <th className="px-3 py-2 font-label text-[11px] uppercase text-on-surface-muted">File</th>
+                                            <th className="px-3 py-2 font-label text-[11px] uppercase text-on-surface-muted">Status</th>
+                                            <th className="px-3 py-2 font-label text-[11px] uppercase text-on-surface-muted text-right">Actions</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-outline-subtle">
+                                          {sb.subs.map((sub) => (
+                                            <tr key={sub.id}>
+                                              <td className="px-3 py-2 font-body text-[12px]">{sub.document_label}</td>
+                                              <td className="px-3 py-2 font-mono text-[12px] text-primary">{sub.file_name}</td>
+                                              <td className="px-3 py-2"><Badge tone={sub.status === 'verified' ? 'success' : sub.status === 'resubmission_requested' ? 'error' : 'warning'}>{sub.status.replace(/_/g, ' ')}</Badge></td>
+                                              <td className="px-3 py-2 text-right space-x-2 whitespace-nowrap">
+                                                <button type="button" onClick={() => void openPdfPreview(sub.file_path, sub.file_name)} className="font-label text-label-sm text-primary hover:underline">Preview</button>
+                                                {sub.status !== 'verified' && (
+                                                  <button type="button" onClick={async () => { await reviewSubmission(session, sub.id, 'verified', 'Verified by Admin.'); await refresh(); }} className="font-label text-label-sm text-success hover:underline">Verify</button>
+                                                )}
+                                              </td>
+                                            </tr>
+                                          ))}
+                                        </tbody>
+                                      </table>
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ==================== REPORTS ==================== */}
       {activeView === 'reports' && (

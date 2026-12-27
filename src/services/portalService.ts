@@ -574,6 +574,33 @@ export async function bulkUnpublishStageMarks(
   return data as { unpublished_teams: number; unpublished_students: number };
 }
 
+export async function adminSetStudentMarkPublished(
+  markId: string,
+  evaluationId: string,
+  isPublished: boolean
+): Promise<void> {
+  const { error: mkErr } = await supabase
+    .from('evaluation_marks')
+    .update({ is_published: isPublished })
+    .eq('id', markId);
+  if (mkErr) throw new Error(mkErr.message);
+
+  const { data: siblingMarks } = await supabase
+    .from('evaluation_marks')
+    .select('is_published')
+    .eq('evaluation_id', evaluationId);
+
+  const anyPublished = (siblingMarks ?? []).some((m) => Boolean(m.is_published));
+  const { error: evErr } = await supabase
+    .from('evaluations')
+    .update({
+      status: anyPublished ? 'published' : 'draft',
+      published_at: anyPublished ? new Date().toISOString() : null,
+    })
+    .eq('id', evaluationId);
+  if (evErr) throw new Error(evErr.message);
+}
+
 // ============================================================================
 // COMMON REVIEW SCHEDULES (Draft / Publish)
 // ============================================================================
