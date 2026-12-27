@@ -182,25 +182,40 @@ export function exportToExcelWithLinks(
   columns: ExportColumn[],
   rows: Array<Record<string, unknown> & { _links?: Record<string, string> }>
 ) {
-  const formatted = rows.map((row) => {
-    const out: Record<string, unknown> = {};
+  const formatted = rows.map((row, idx) => {
+    const out: Record<string, unknown> = { 'S.No': idx + 1 };
     columns.forEach((col) => {
       out[col.header] = row[col.key] ?? '';
     });
     return out;
   });
   const ws = XLSX.utils.json_to_sheet(formatted);
+
+  // Set clean column widths so all columns & hyperlinked filenames align neatly
+  const allHeaders = ['S.No', ...columns.map((c) => c.header)];
+  ws['!cols'] = allHeaders.map((hdr, idx) => {
+    if (idx === 0) return { wch: 7 };
+    const col = columns[idx - 1];
+    const maxLen = Math.max(
+      hdr.length,
+      ...rows.map((r) => String(r[col.key] ?? '').length)
+    );
+    return { wch: Math.min(Math.max(maxLen + 4, 14), 48) };
+  });
+
   rows.forEach((row, rIdx) => {
     if (!row._links) return;
     columns.forEach((col, cIdx) => {
       const url = row._links?.[col.key];
       if (!url) return;
-      const cellAddr = XLSX.utils.encode_cell({ r: rIdx + 1, c: cIdx });
+      // +1 column offset for S.No
+      const cellAddr = XLSX.utils.encode_cell({ r: rIdx + 1, c: cIdx + 1 });
       if (ws[cellAddr]) {
-        ws[cellAddr].l = { Target: url, Tooltip: 'Open uploaded PDF' };
+        ws[cellAddr].l = { Target: url, Tooltip: 'Click to open uploaded PDF' };
       }
     });
   });
+
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
   XLSX.writeFile(wb, filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`);

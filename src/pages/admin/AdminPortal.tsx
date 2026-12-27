@@ -75,6 +75,7 @@ import {
   getEnrichedReviewers,
   getEnrichedStudents,
   getEnrichedTeams,
+  getSubmissionExportUrl,
   getSubmissionPreviewUrl,
   isFormationLocked,
   reviewSubmission,
@@ -1738,7 +1739,7 @@ export function AdminPortal() {
               const teamFolder = cleanSegment(tm?.project?.project_code ?? tm?.team.team_code ?? sub.team_id);
               const reviewFolder = cleanSegment(stg?.name ?? 'Review');
               const fileName = cleanSegment(sub.file_name);
-              const signedUrl = await getSubmissionPreviewUrl(sub.file_path);
+              const signedUrl = await getSubmissionExportUrl(sub.file_path);
               const resp = await fetch(signedUrl);
               if (!resp.ok) continue;
               const buf = new Uint8Array(await resp.arrayBuffer());
@@ -1790,7 +1791,7 @@ export function AdminPortal() {
               const tm = teams.find((t) => t.team.id === sub.team_id);
               const rev = tm?.reviewer ?? (tm?.team.assigned_reviewer_id ? db.reviewers.find((r) => r.id === tm.team.assigned_reviewer_id) ?? null : null);
               const stg = stages.find((s) => s.id === sub.stage_id);
-              const signedUrl = await getSubmissionPreviewUrl(sub.file_path);
+              const signedUrl = await getSubmissionExportUrl(sub.file_path);
               exportRows.push({
                 reviewer: rev ? `${rev.faculty_name} (${rev.faculty_id})` : 'Unassigned',
                 team_id: tm?.project?.project_code ?? tm?.team.team_code ?? '—',

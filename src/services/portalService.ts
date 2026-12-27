@@ -787,6 +787,13 @@ export async function getSubmissionPreviewUrl(filePath: string): Promise<string>
   return data.signedUrl;
 }
 
+export async function getSubmissionExportUrl(filePath: string): Promise<string> {
+  // 1-year signed URL so exported Excel/PDF hyperlinks remain valid when opened later
+  const { data, error } = await supabase.storage.from(STORAGE_BUCKET).createSignedUrl(filePath, 31536000);
+  if (error || !data?.signedUrl) throw new Error(error?.message ?? 'Unable to generate export URL.');
+  return data.signedUrl;
+}
+
 export async function reviewSubmission(
   actor: AuthSession,
   submissionId: string,
