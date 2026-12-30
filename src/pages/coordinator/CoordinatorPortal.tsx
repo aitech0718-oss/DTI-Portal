@@ -36,7 +36,9 @@ import {
   BTN_PRIMARY,
   BTN_SECONDARY,
   Card,
+  DeptBadge,
   EmptyState,
+  getDeptShortCode,
   INPUT_CLS,
   Modal,
   Pagination,
@@ -269,13 +271,28 @@ export function CoordinatorPortal() {
                 <tbody className="divide-y divide-outline-subtle">
                   {reviewers.map((r) => {
                     const pubCount = db.review_schedules.filter((s) => s.reviewer_id === r.reviewer.id && s.status === 'published').length;
+                    const revExt = students.filter((s) => s.reviewer?.id === r.reviewer.id && s.student.is_external_dept);
+                    const deptCounts: Record<string, number> = {};
+                    revExt.forEach((s) => {
+                      const code = getDeptShortCode(s.student.department);
+                      deptCounts[code] = (deptCounts[code] ?? 0) + 1;
+                    });
                     return (
                       <tr key={r.reviewer.id}>
                         <td className="px-4 py-2.5">
                           <p className="font-label text-body-sm font-bold text-on-surface">{r.reviewer.faculty_name}</p>
                           <p className="font-mono text-[11px] text-primary">{r.reviewer.faculty_id}</p>
                         </td>
-                        <td className="px-4 py-2.5 font-mono text-[12px] tabular-nums">{r.assignedStudentsCount}</td>
+                        <td className="px-4 py-2.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-[12px] tabular-nums">{r.assignedStudentsCount}</span>
+                            {revExt.length > 0 && (
+                              <Badge tone="warning" mono>
+                                Other: {revExt.length} ({Object.entries(deptCounts).map(([k, v]) => `${k}:${v}`).join(', ')})
+                              </Badge>
+                            )}
+                          </div>
+                        </td>
                         <td className="px-4 py-2.5 font-mono text-[12px] tabular-nums">{r.assignedTeams.length}</td>
                         <td className="px-4 py-2.5"><Badge tone={pubCount > 0 ? 'success' : 'neutral'}>{pubCount} / {stages.length}</Badge></td>
                       </tr>
@@ -375,7 +392,10 @@ export function CoordinatorPortal() {
                   <tr key={s.student.id}>
                     <td className="px-4 py-2.5 font-mono text-[11px] text-primary whitespace-nowrap">{s.student.roll_number}</td>
                     <td className="px-4 py-2.5">
-                      <p className="font-label text-body-sm font-bold text-on-surface">{s.student.student_name}</p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-label text-body-sm font-bold text-on-surface">{s.student.student_name}</p>
+                        <DeptBadge dept={s.student.department} />
+                      </div>
                       <p className="font-body text-[11px] text-on-surface-muted">{s.student.bucket || s.student.section}</p>
                     </td>
                     <td className="px-4 py-2.5 font-body text-[12px]">{s.reviewer ? `${s.reviewer.faculty_name} (${s.reviewer.faculty_id})` : 'Unassigned'}</td>
@@ -1398,7 +1418,7 @@ export function CoordinatorPortal() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <p className="font-label text-body-sm font-bold text-on-surface">{m.student.student_name}</p>
-                      {m.student.is_external_dept && <Badge tone="warning">{m.student.department}</Badge>}
+                      <DeptBadge dept={m.student.department} />
                     </div>
                     <p className="font-mono text-[11px] text-primary break-all mt-0.5">{m.student.roll_number} • {m.student.email}</p>
                   </div>
@@ -1406,6 +1426,36 @@ export function CoordinatorPortal() {
                 </div>
               ))}
             </div>
+            {(() => {
+              const teamSdgs = (db.sdg_submissions ?? []).filter((s) => s.team_id === viewingTeam.team.id);
+              if (teamSdgs.length === 0) return null;
+              return (
+                <div className="flex flex-col gap-2 pt-2 border-t border-outline-subtle">
+                  <p className="font-label text-[11px] uppercase text-primary">Attached SDG Submissions ({teamSdgs.length})</p>
+                  {teamSdgs.map((sdg) => (
+                    <div key={sdg.id} className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap gap-1">
+                          {sdg.sdg_goals.map((g) => (
+                            <Badge key={g} tone="primary">{g}</Badge>
+                          ))}
+                        </div>
+                        <button type="button" onClick={() => void openPdfPreview(sdg.file_path, sdg.file_name)} className={BTN_OUTLINE}>
+                          <Eye className="w-3.5 h-3.5" /> Preview SDG PDF
+                        </button>
+                      </div>
+                      <p className="font-label text-body-sm font-bold text-on-surface">{sdg.title}</p>
+                      <p className="font-body text-[12px] text-on-surface-muted">{sdg.summary}</p>
+                      {(sdg.attached_stage_ids ?? []).length > 0 && (
+                        <p className="font-mono text-[11px] text-primary">
+                          Attached to: {sdg.attached_stage_ids.map((id) => stages.find((st) => st.id === id)?.name ?? '').filter(Boolean).join(', ')}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
             {(() => {
               const teamPapers = (db.paper_publications ?? []).filter((p) => p.team_id === viewingTeam.team.id);
               if (teamPapers.length === 0) return null;

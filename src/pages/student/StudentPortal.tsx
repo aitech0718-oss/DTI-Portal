@@ -45,6 +45,7 @@ import {
   BTN_SECONDARY,
   Card,
   ConfirmDialog,
+  DeptBadge,
   EmptyState,
   INPUT_CLS,
   Modal,
@@ -892,7 +893,10 @@ export function StudentPortal() {
                             {getInitials(student.student_name)}
                           </div>
                           <div className="min-w-0">
-                            <p className="font-headline text-title-md text-on-surface truncate">{student.student_name}</p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="font-headline text-title-md text-on-surface truncate">{student.student_name}</p>
+                              <DeptBadge dept={student.department} />
+                            </div>
                             <p className="font-mono text-[12px] text-primary font-semibold">{student.roll_number}</p>
                           </div>
                         </div>

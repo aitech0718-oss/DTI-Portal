@@ -42,7 +42,9 @@ import {
   BTN_SECONDARY,
   Card,
   ConfirmDialog,
+  DeptBadge,
   EmptyState,
+  getDeptShortCode,
   INPUT_CLS,
   Modal,
   Pagination,
@@ -869,6 +871,51 @@ export function ReviewerPortal() {
             }
           />
 
+          {assignedStudents.length > 0 && (() => {
+            const extStudents = assignedStudents.filter((s) => s.student.is_external_dept);
+            const deptCounts: Record<string, number> = {};
+            extStudents.forEach((s) => {
+              const code = getDeptShortCode(s.student.department);
+              deptCounts[code] = (deptCounts[code] ?? 0) + 1;
+            });
+            return (
+              <Card className="p-4 flex flex-col gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-label text-[10px] uppercase tracking-wider text-primary">Department Breakdown</p>
+                    <h2 className="font-headline text-title-md text-on-surface">
+                      Other-Department Students ({extStudents.length})
+                    </h2>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {Object.keys(deptCounts).length === 0 ? (
+                      <Badge tone="neutral">All IT Students</Badge>
+                    ) : (
+                      Object.entries(deptCounts).map(([code, cnt]) => (
+                        <Badge key={code} tone="warning" mono>{code}: {cnt}</Badge>
+                      ))
+                    )}
+                  </div>
+                </div>
+                {extStudents.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-2 border-t border-outline-subtle">
+                    {extStudents.map((s) => (
+                      <div key={s.student.id} className="p-2.5 rounded-lg bg-surface-canvas border border-outline-subtle flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-label text-body-sm font-bold text-on-surface truncate">{s.student.student_name}</span>
+                            <DeptBadge dept={s.student.department} />
+                          </div>
+                          <p className="font-mono text-[11px] text-primary truncate">{s.student.roll_number}{s.team ? ` • ${s.team.team_name}` : ''}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            );
+          })()}
+
           {filteredStudents.length === 0 ? (
             <EmptyState
               icon={<GraduationCap className="w-5 h-5" />}
@@ -885,7 +932,10 @@ export function ReviewerPortal() {
                       {s.student.account_status}
                     </Badge>
                   </div>
-                  <p className="font-headline text-title-md text-on-surface truncate">{s.student.student_name}</p>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <p className="font-headline text-title-md text-on-surface truncate">{s.student.student_name}</p>
+                    <DeptBadge dept={s.student.department} />
+                  </div>
                   <p className="font-body text-[12px] text-on-surface-muted truncate">{s.student.email}</p>
                   <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-outline-subtle">
                     <Badge tone="neutral">{s.student.bucket || 'IT'}</Badge>
@@ -912,7 +962,10 @@ export function ReviewerPortal() {
                     <tr key={s.student.id}>
                       <td className="px-4 py-2.5 font-mono text-[11px] text-primary whitespace-nowrap">{s.student.roll_number}</td>
                       <td className="px-4 py-2.5">
-                        <p className="font-label text-body-sm font-bold text-on-surface">{s.student.student_name}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-label text-body-sm font-bold text-on-surface">{s.student.student_name}</p>
+                          <DeptBadge dept={s.student.department} />
+                        </div>
                         <p className="font-body text-[11px] text-on-surface-muted">{s.student.email}</p>
                       </td>
                       <td className="px-4 py-2.5 font-body text-[12px] text-on-surface-muted">{s.student.bucket}</td>
@@ -1115,160 +1168,78 @@ export function ReviewerPortal() {
         </div>
       )}
 
-      {/* ==================== COMMON REVIEW SCHEDULE ==================== */}
+      {/* ==================== COMMON REVIEW SCHEDULE (View-Only for Reviewer — Managed by Coordinator) ==================== */}
       {activeView === 'schedule' && (
         <div className="flex flex-col gap-4">
           <SectionHeader
-            eyebrow="Common Schedule for All Assigned Students"
+            eyebrow="Common Academic Calendar"
             title="Review Schedule"
-            subtitle={`Publish ONE common date, time window, and venue per stage for your ${assignedStudents.length} assigned student(s) (${assignedTeams.length} team(s)).`}
+            subtitle="Common review schedules are configured and published centrally by the Coordinator."
             actions={<ViewToggle mode={scheduleViewMode} onChange={setScheduleViewMode} />}
           />
 
-          {assignedStudents.length === 0 ? (
-            <EmptyState
-              icon={<Calendar className="w-5 h-5" />}
-              title="No Assigned Students Yet"
-              description="Common review schedules can be created and published once students are assigned to your Faculty ID."
-            />
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-              <Card className="lg:col-span-5 p-5 flex flex-col gap-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-headline text-headline-md text-on-surface">Configure Common Schedule</h2>
-                  {(() => {
-                    const cur = myCommonSchedules.find((s) => s.stage_id === schStageId);
-                    return (
-                      <Badge tone={cur?.status === 'published' ? 'success' : cur ? 'warning' : 'neutral'}>
-                        {cur ? cur.status : 'New'}
-                      </Badge>
-                    );
-                  })()}
-                </div>
-
-                <label className="flex flex-col gap-1">
-                  <span className="font-label text-[11px] uppercase text-on-surface-muted">Review Stage</span>
-                  <select value={schStageId} onChange={(e) => setSchStageId(e.target.value)} className={INPUT_CLS}>
-                    {stages.map((s) => (
-                      <option key={s.id} value={s.id}>{s.name} — {s.subtitle}</option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="flex flex-col gap-1">
-                  <span className="font-label text-[11px] uppercase text-on-surface-muted">Review Date</span>
-                  <input type="date" value={schDate} onChange={(e) => setSchDate(e.target.value)} className={INPUT_CLS} />
-                </label>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="flex flex-col gap-1">
-                    <span className="font-label text-[11px] uppercase text-on-surface-muted">Start Time</span>
-                    <input type="text" value={schStartTime} onChange={(e) => setSchStartTime(e.target.value)} placeholder="9:00 AM" className={INPUT_CLS} />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="font-label text-[11px] uppercase text-on-surface-muted">End Time</span>
-                    <input type="text" value={schEndTime} onChange={(e) => setSchEndTime(e.target.value)} placeholder="12:00 PM" className={INPUT_CLS} />
-                  </label>
-                </div>
-
-                <label className="flex flex-col gap-1">
-                  <span className="font-label text-[11px] uppercase text-on-surface-muted">Venue</span>
-                  <input type="text" value={schVenue} onChange={(e) => setSchVenue(e.target.value)} placeholder="Design Thinking Lab" className={INPUT_CLS} />
-                </label>
-
-                <label className="flex flex-col gap-1">
-                  <span className="font-label text-[11px] uppercase text-on-surface-muted">Instructions / Remarks</span>
-                  <textarea rows={3} value={schInstructions} onChange={(e) => setSchInstructions(e.target.value)} placeholder="Preparation instructions..." className={INPUT_CLS} />
-                </label>
-
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button type="button" onClick={() => void handleSaveScheduleAction(false)} className={`${BTN_SECONDARY} flex-1`}>
-                    Save Draft
-                  </button>
-                  <button type="button" onClick={() => setConfirmPublishSchedule(true)} className={`${BTN_PRIMARY} flex-1`}>
-                    <Send className="w-4 h-4" /> Publish Schedule
-                  </button>
-                </div>
-                <p className="font-body text-[11px] text-on-surface-muted">
-                  Draft schedules remain hidden from students until published.
-                </p>
-              </Card>
-
-              <div className="lg:col-span-7 flex flex-col gap-3">
-                {scheduleViewMode === 'card' ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    {stages.map((stage) => {
-                      const sch = myCommonSchedules.find((s) => s.stage_id === stage.id);
-                      return (
-                        <Card
-                          key={stage.id}
-                          className={`p-4 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors ${
-                            schStageId === stage.id ? 'border-primary bg-primary-container/20' : 'hover:border-primary/50'
-                          }`}
-                        >
-                          <button type="button" onClick={() => setSchStageId(stage.id)} className="text-left flex flex-col gap-1.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <h3 className="font-headline text-title-md text-on-surface">{stage.name}</h3>
-                              <Badge tone={sch?.status === 'published' ? 'success' : sch ? 'warning' : 'neutral'}>
-                                {sch ? sch.status : 'Not Started'}
-                              </Badge>
-                            </div>
-                            {sch ? (
-                              <>
-                                <p className="font-mono text-mono-sm text-primary tabular-nums">{formatDate(sch.scheduled_date)}</p>
-                                <p className="font-body text-body-sm text-on-surface">{sch.start_time} – {sch.end_time}</p>
-                                <p className="font-body text-[12px] text-on-surface-muted">{sch.venue}</p>
-                                {sch.instructions && (
-                                  <p className="font-body text-[12px] text-on-surface-muted border-t border-outline-subtle pt-1.5 mt-1">{sch.instructions}</p>
-                                )}
-                              </>
-                            ) : (
-                              <p className="font-body text-body-sm text-on-surface-muted italic py-2">Click to draft common schedule.</p>
-                            )}
-                          </button>
-                        </Card>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <Card className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                      <thead className="bg-surface-canvas border-b border-outline-subtle">
-                        <tr>
-                          <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Stage</th>
-                          <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Date</th>
-                          <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Time Window</th>
-                          <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Venue</th>
-                          <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-outline-subtle">
-                        {stages.map((stage) => {
-                          const sch = myCommonSchedules.find((s) => s.stage_id === stage.id);
-                          return (
-                            <tr
-                              key={stage.id}
-                              onClick={() => setSchStageId(stage.id)}
-                              className={`cursor-pointer ${schStageId === stage.id ? 'bg-primary-container/30' : 'hover:bg-surface-canvas'}`}
-                            >
-                              <td className="px-4 py-3 font-label text-body-sm font-bold text-on-surface">{stage.name}</td>
-                              <td className="px-4 py-3 font-body text-[12px] tabular-nums">{sch ? formatDate(sch.scheduled_date) : '—'}</td>
-                              <td className="px-4 py-3 font-mono text-[11px]">{sch ? `${sch.start_time} – ${sch.end_time}` : '—'}</td>
-                              <td className="px-4 py-3 font-body text-[12px]">{sch?.venue ?? '—'}</td>
-                              <td className="px-4 py-3">
-                                <Badge tone={sch?.status === 'published' ? 'success' : sch ? 'warning' : 'neutral'}>
-                                  {sch ? sch.status : 'Not Started'}
-                                </Badge>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+          {scheduleViewMode === 'card' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {stages.map((stage) => {
+                const sch = myCommonSchedules.find((s) => s.stage_id === stage.id);
+                return (
+                  <Card key={stage.id} className="p-4 flex flex-col justify-between gap-2.5">
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-headline text-title-md text-on-surface">{stage.name}</h3>
+                        <Badge tone={sch?.status === 'published' ? 'success' : sch ? 'warning' : 'neutral'}>
+                          {sch ? sch.status : 'Not Scheduled'}
+                        </Badge>
+                      </div>
+                      {sch ? (
+                        <>
+                          <p className="font-mono text-mono-sm text-primary tabular-nums">{formatDate(sch.scheduled_date)}</p>
+                          <p className="font-body text-body-sm text-on-surface">{sch.start_time} – {sch.end_time}</p>
+                          <p className="font-body text-[12px] text-on-surface-muted">{sch.venue}</p>
+                          {sch.instructions && (
+                            <p className="font-body text-[12px] text-on-surface-muted border-t border-outline-subtle pt-1.5 mt-1">{sch.instructions}</p>
+                          )}
+                        </>
+                      ) : (
+                        <p className="font-body text-body-sm text-on-surface-muted italic py-2">Awaiting Coordinator schedule.</p>
+                      )}
+                    </div>
                   </Card>
-                )}
-              </div>
+                );
+              })}
             </div>
+          ) : (
+            <Card className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-surface-canvas border-b border-outline-subtle">
+                  <tr>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Stage</th>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Date</th>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Time Window</th>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Venue</th>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-subtle">
+                  {stages.map((stage) => {
+                    const sch = myCommonSchedules.find((s) => s.stage_id === stage.id);
+                    return (
+                      <tr key={stage.id}>
+                        <td className="px-4 py-3 font-label text-body-sm font-bold text-on-surface">{stage.name}</td>
+                        <td className="px-4 py-3 font-body text-[12px] tabular-nums">{sch ? formatDate(sch.scheduled_date) : '—'}</td>
+                        <td className="px-4 py-3 font-mono text-[11px]">{sch ? `${sch.start_time} – ${sch.end_time}` : '—'}</td>
+                        <td className="px-4 py-3 font-body text-[12px]">{sch?.venue ?? '—'}</td>
+                        <td className="px-4 py-3">
+                          <Badge tone={sch?.status === 'published' ? 'success' : sch ? 'warning' : 'neutral'}>
+                            {sch ? sch.status : 'Not Scheduled'}
+                          </Badge>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </Card>
           )}
         </div>
       )}
@@ -3551,7 +3522,7 @@ export function ReviewerPortal() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <p className="font-label text-body-sm font-bold text-on-surface">{m.student.student_name}</p>
-                      {m.student.is_external_dept && <Badge tone="warning">{m.student.department}</Badge>}
+                      <DeptBadge dept={m.student.department} />
                     </div>
                     <p className="font-mono text-[11px] text-primary break-all mt-0.5">{m.student.roll_number} • {m.student.email}</p>
                   </div>
@@ -3565,8 +3536,35 @@ export function ReviewerPortal() {
             {(() => {
               const extReqs = (db.other_dept_member_requests ?? []).filter((r) => r.team_id === viewingTeam.team.id);
               const teamPapers = (db.paper_publications ?? []).filter((p) => p.team_id === viewingTeam.team.id);
+              const teamSdgs = (db.sdg_submissions ?? []).filter((s) => s.team_id === viewingTeam.team.id);
               return (
                 <>
+                  {teamSdgs.length > 0 && (
+                    <div className="flex flex-col gap-2 pt-2 border-t border-outline-subtle">
+                      <p className="font-label text-[11px] uppercase text-primary">Attached SDG Submissions ({teamSdgs.length})</p>
+                      {teamSdgs.map((sdg) => (
+                        <div key={sdg.id} className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap gap-1">
+                              {sdg.sdg_goals.map((g) => (
+                                <Badge key={g} tone="primary">{g}</Badge>
+                              ))}
+                            </div>
+                            <button type="button" onClick={() => void openPdfPreview(sdg.file_path, sdg.file_name)} className={BTN_OUTLINE}>
+                              <Eye className="w-3.5 h-3.5" /> Preview SDG PDF
+                            </button>
+                          </div>
+                          <p className="font-label text-body-sm font-bold text-on-surface">{sdg.title}</p>
+                          <p className="font-body text-[12px] text-on-surface-muted">{sdg.summary}</p>
+                          {(sdg.attached_stage_ids ?? []).length > 0 && (
+                            <p className="font-mono text-[11px] text-primary">
+                              Attached to: {sdg.attached_stage_ids.map((id) => stages.find((st) => st.id === id)?.name ?? '').filter(Boolean).join(', ')}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {extReqs.length > 0 && (
                     <div className="flex flex-col gap-2 pt-2 border-t border-outline-subtle">
                       <p className="font-label text-[11px] uppercase text-primary">Other-Department Member Requests ({extReqs.length})</p>

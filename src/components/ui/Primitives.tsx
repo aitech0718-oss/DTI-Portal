@@ -59,6 +59,54 @@ export function Badge({
   );
 }
 
+export function getDeptShortCode(dept: string | null | undefined): string {
+  const raw = (dept ?? '').trim();
+  if (!raw) return 'IT';
+  const lower = raw.toLowerCase();
+  if (lower.includes('information technology') || lower === 'it') return 'IT';
+  if (lower.includes('artificial intelligence') && lower.includes('machine')) return 'AIML';
+  if (lower.includes('artificial intelligence') && lower.includes('data')) return 'AIDS';
+  if (lower.includes('computer science') && lower.includes('business')) return 'CSBS';
+  if (lower.includes('computer science') && lower.includes('cyber')) return 'CSC';
+  if (lower.includes('computer science') && lower.includes('design')) return 'CSD';
+  if (lower.includes('computer science') || lower === 'cse') return 'CSE';
+  if (lower.includes('electronics') && lower.includes('communication')) return 'ECE';
+  if (lower.includes('electrical') && lower.includes('electronics')) return 'EEE';
+  if (lower.includes('mechanical') || lower === 'mech') return 'MECH';
+  if (lower.includes('civil')) return 'CIVIL';
+  if (lower.includes('biomedical') || lower === 'bme') return 'BME';
+  if (lower.includes('biotechnology') || lower === 'bt') return 'BT';
+  if (lower.includes('chemical') || lower === 'chem') return 'CHEM';
+  if (lower.includes('mechatronics') || lower === 'mct') return 'MCT';
+  if (lower.includes('automobile') || lower === 'auto') return 'AUTO';
+  if (lower.includes('aeronautical') || lower === 'aero') return 'AERO';
+  if (lower.includes('robotics')) return 'RA';
+  if (lower.includes('food')) return 'FT';
+  if (raw.length <= 6) return raw.toUpperCase();
+  return raw
+    .split(/\s+/)
+    .filter((w) => !['of', 'and', '&', 'in', 'department', 'engineering'].includes(w.toLowerCase()))
+    .map((w) => w[0]?.toUpperCase() ?? '')
+    .join('')
+    .slice(0, 6) || raw.slice(0, 6).toUpperCase();
+}
+
+export function DeptBadge({
+  dept,
+  className = '',
+}: {
+  dept: string | null | undefined;
+  className?: string;
+}) {
+  const code = getDeptShortCode(dept);
+  const isIT = code === 'IT';
+  return (
+    <Badge tone={isIT ? 'primary' : 'warning'} mono className={className}>
+      {code}
+    </Badge>
+  );
+}
+
 // ============================================================================
 // PERSISTED ACTIVE VIEW HOOK (stays on current page across browser reloads)
 // ============================================================================

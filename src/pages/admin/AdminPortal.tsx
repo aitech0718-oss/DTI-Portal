@@ -40,6 +40,7 @@ import {
   BTN_PRIMARY,
   BTN_SECONDARY,
   Card,
+  DeptBadge,
   EmptyState,
   INPUT_CLS,
   Modal,
@@ -794,7 +795,10 @@ export function AdminPortal() {
                           {s.student.account_status}
                         </Badge>
                       </div>
-                      <p className="font-headline text-title-md text-on-surface mt-2 truncate">{s.student.student_name}</p>
+                      <div className="flex items-center gap-1.5 mt-2 min-w-0">
+                        <p className="font-headline text-title-md text-on-surface truncate">{s.student.student_name}</p>
+                        <DeptBadge dept={s.student.department} />
+                      </div>
                       <p className="font-body text-[12px] text-on-surface-muted truncate">{s.student.email}</p>
                       <div className="flex flex-wrap gap-1 mt-1.5">
                         {s.reviewer && <Badge tone="neutral" mono>{s.reviewer.faculty_id}</Badge>}
@@ -846,7 +850,10 @@ export function AdminPortal() {
                       <tr key={s.student.id}>
                         <td className="px-3.5 py-2.5 font-mono text-[11px] text-primary whitespace-nowrap">{s.student.roll_number}</td>
                         <td className="px-3.5 py-2.5">
-                          <p className="font-label text-body-sm font-bold text-on-surface">{s.student.student_name}</p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-label text-body-sm font-bold text-on-surface">{s.student.student_name}</p>
+                            <DeptBadge dept={s.student.department} />
+                          </div>
                           <p className="font-body text-[11px] text-on-surface-muted">{s.student.email}</p>
                         </td>
                         <td className="px-3.5 py-2.5 font-body text-[12px] whitespace-nowrap">
