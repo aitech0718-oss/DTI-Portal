@@ -2229,9 +2229,6 @@ export function StudentPortal() {
             (lower === 'review pdf' ? allTmpls.find((t) => t.stage_id === stage.id) : undefined)
           );
         };
-        const stageTemplates = (db.review_templates ?? []).filter(
-          (t) => t.stage_id === stage.id || !t.stage_id
-        );
         const activeTemplate = resolveTemplateForSlot(selectedUploadSlot);
         const activeSub = submissions.find((s) => s.document_label === selectedUploadSlot) ?? (selectedUploadSlot === 'Review PDF' ? submissions[0] : undefined);
         const upKey = `${stage.id}:${selectedUploadSlot}`;
@@ -2363,27 +2360,6 @@ export function StudentPortal() {
                   })}
                 </div>
               </div>
-
-              {/* Stage Templates (always accessible if uploaded for this stage or general) */}
-              {stageTemplates.length > 0 && (
-                <div className="p-3 rounded-xl bg-primary-container/25 border border-primary/20 flex flex-col gap-2">
-                  <span className="font-label text-[11px] uppercase tracking-wider text-primary font-bold">
-                    Available Templates ({stageTemplates.length})
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    {stageTemplates.map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => void openPdfPreview(t.file_path, t.file_name)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-primary/30 text-primary font-label text-[12px] hover:bg-primary-container/50 transition-colors"
-                      >
-                        <Eye className="w-3.5 h-3.5" /> {t.title} ({t.document_label})
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
 
               {/* Upload / Manage Selected Slot */}
               {!canUpload ? (
