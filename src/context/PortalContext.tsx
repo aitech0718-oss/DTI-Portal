@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { isSupabaseConfigured, onNetworkBusyChange, supabase } from '../lib/supabase';
 import { showLocalNotification } from '../lib/pwa';
 import {
   fetchPortalDatabase,
@@ -49,6 +49,8 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [networkBusy, setNetworkBusy] = useState(false);
+  const [clickPulse, setClickPulse] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [pdfPreview, setPdfPreview] = useState<{ url: string; fileName: string } | null>(null);
@@ -102,15 +104,44 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  // Small loading feedback for all button clicks & in-flight Supabase requests
+  useEffect(() => {
+    const unsub = onNetworkBusyChange(setNetworkBusy);
+    let pulseTimer: number | undefined;
+    const onDocClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const btn = target.closest('button');
+      if (!btn || (btn as HTMLButtonElement).disabled) return;
+      setClickPulse(true);
+      if (pulseTimer) window.clearTimeout(pulseTimer);
+      pulseTimer = window.setTimeout(() => setClickPulse(false), 220);
+    };
+    document.addEventListener('click', onDocClick, true);
+    return () => {
+      unsub();
+      if (pulseTimer) window.clearTimeout(pulseTimer);
+      document.removeEventListener('click', onDocClick, true);
+    };
+  }, []);
+
   // Periodic clock tick so scheduled start & auto-restore update in real time
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 15_000);
     return () => clearInterval(id);
   }, []);
 
-  // Realtime notifications + maintenance sync across all dashboards & active PWA sessions
+  // Realtime sync across all tables, dashboards, notifications & active PWA sessions
   useEffect(() => {
     if (!isSupabaseConfigured || !session?.auth_user_id) return;
+    let refreshTimer: number | undefined;
+    const scheduleRefresh = () => {
+      if (refreshTimer) window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => {
+        void refresh();
+      }, 250);
+    };
+
     const channel = supabase
       .channel(`portal-sync:${session.auth_user_id}`)
       .on(
@@ -127,7 +158,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           const body = row?.message ?? 'You have a new update in REC DTI Portal.';
           notify(title, 'info');
           void showLocalNotification(title, body);
-          void refresh();
+          scheduleRefresh();
         }
       )
       .on(
@@ -149,7 +180,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             void showLocalNotification(title, body);
           }
           setNowMs(Date.now());
-          void refresh();
+          scheduleRefresh();
         }
       )
       .on(
@@ -161,12 +192,51 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         },
         () => {
           setNowMs(Date.now());
-          void refresh();
+          scheduleRefresh();
         }
-      )
-      .subscribe();
+      );
+
+    const syncedTables = [
+      'profiles',
+      'reviewers',
+      'students',
+      'teams',
+      'team_members',
+      'team_invitations',
+      'projects',
+      'review_stages',
+      'evaluation_criteria',
+      'review_schedules',
+      'evaluations',
+      'evaluation_marks',
+      'evaluation_history',
+      'attendance',
+      'instructions',
+      'tasks',
+      'submissions',
+      'support_tickets',
+      'support_ticket_messages',
+      'portal_settings',
+      'project_verification_history',
+      'other_dept_member_requests',
+      'paper_publications',
+      'review_templates',
+      'sdg_submissions',
+    ];
+    syncedTables.forEach((tbl) => {
+      channel.on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: tbl },
+        () => {
+          scheduleRefresh();
+        }
+      );
+    });
+
+    channel.subscribe();
 
     return () => {
+      if (refreshTimer) window.clearTimeout(refreshTimer);
       void supabase.removeChannel(channel);
     };
   }, [session?.auth_user_id, notify, refresh]);
@@ -264,6 +334,18 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {children}
+      {(networkBusy || clickPulse) && !loading && !signingOut && (
+        <div
+          className="fixed top-2.5 left-1/2 -translate-x-1/2 z-[70] pointer-events-none inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface/95 border border-primary/25 shadow-md backdrop-blur-sm"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="w-4 h-4 rounded-full border-2 border-primary/25 border-t-primary animate-spin shrink-0" />
+          <span className="font-label text-[11px] font-bold text-primary tracking-wide">
+            {networkBusy ? 'Processing...' : 'Loading...'}
+          </span>
+        </div>
+      )}
       {signingOut && (
         <AppBrandLoader
           variant="auth"

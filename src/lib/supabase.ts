@@ -16,6 +16,33 @@ if (!isSupabaseConfigured) {
   );
 }
 
+// Track in-flight Supabase requests so UI can show a small loading indicator automatically
+let activeNetworkCount = 0;
+const busyListeners = new Set<(busy: boolean) => void>();
+
+export function onNetworkBusyChange(cb: (busy: boolean) => void): () => void {
+  busyListeners.add(cb);
+  cb(activeNetworkCount > 0);
+  return () => {
+    busyListeners.delete(cb);
+  };
+}
+
+const trackedFetch: typeof fetch = async (input, init) => {
+  activeNetworkCount += 1;
+  if (activeNetworkCount === 1) {
+    busyListeners.forEach((cb) => cb(true));
+  }
+  try {
+    return await fetch(input, init);
+  } finally {
+    activeNetworkCount = Math.max(0, activeNetworkCount - 1);
+    if (activeNetworkCount === 0) {
+      busyListeners.forEach((cb) => cb(false));
+    }
+  }
+};
+
 export const supabase = createClient(
   supabaseUrl || 'https://placeholder.supabase.co',
   supabaseAnonKey || 'placeholder-key',
@@ -24,6 +51,9 @@ export const supabase = createClient(
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
+    },
+    global: {
+      fetch: trackedFetch,
     },
   }
 );

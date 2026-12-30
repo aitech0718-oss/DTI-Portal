@@ -134,10 +134,10 @@ export function LoginPage({ forcePasswordChange = false }: LoginPageProps) {
   };
 
   return (
-    <div className="h-[100dvh] max-h-[100dvh] overflow-hidden bg-[#FCFAFD] text-on-surface flex flex-col justify-between px-4 py-3 sm:py-4">
+    <div className="min-h-[100dvh] bg-[#FCFAFD] text-on-surface flex flex-col justify-between px-4 py-2 sm:py-3">
       {/* Top Brand Header matching reference image */}
-      <header className="w-full max-w-4xl mx-auto flex flex-col items-center gap-2 shrink-0">
-        <div className="h-11 sm:h-14 flex items-center justify-center" aria-label="Official REC Logo Placeholder">
+      <header className="w-full max-w-4xl mx-auto flex flex-col items-center gap-1.5 shrink-0">
+        <div className="h-10 sm:h-12 flex items-center justify-center" aria-label="Official REC Logo Placeholder">
           <img
             src="/rec-logo.png"
             alt="Rajalakshmi Engineering College"
@@ -148,33 +148,33 @@ export function LoginPage({ forcePasswordChange = false }: LoginPageProps) {
         <div className="w-full flex items-center gap-4">
           <div className="flex-1 h-px bg-gradient-to-r from-transparent via-[#D69A16]/60 to-[#D69A16]/80" />
           <div className="text-center px-2">
-            <p className="font-headline text-[20px] sm:text-[22px] font-bold text-primary leading-tight">
+            <p className="font-headline text-[18px] sm:text-[21px] font-bold text-primary leading-tight">
               Design Thinking and Innovation
             </p>
           </div>
           <div className="flex-1 h-px bg-gradient-to-l from-transparent via-[#D69A16]/60 to-[#D69A16]/80" />
         </div>
 
-        <p className="font-body text-[14px] text-on-surface-muted -mt-1">
+        <p className="font-body text-[13px] text-on-surface-muted -mt-0.5">
           Subject Code: <span className="font-mono font-semibold text-on-surface">GE23627</span> • Academic Year 2026–2027
         </p>
       </header>
 
       {/* Centered Single White Card matching reference proportions */}
-      <main className="flex-1 flex items-center justify-center py-8">
-        <div className="w-full max-w-[460px] bg-surface border border-outline-subtle rounded-[22px] shadow-[0_10px_35px_-12px_rgba(49,0,72,0.12)] px-6 sm:px-9 py-8 sm:py-10">
+      <main className="flex-1 flex items-center justify-center py-2 sm:py-4">
+        <div className="w-full max-w-[460px] bg-surface border border-outline-subtle rounded-[22px] shadow-[0_10px_35px_-12px_rgba(49,0,72,0.12)] px-6 sm:px-8 py-5 sm:py-7">
           {view === 'login' ? (
             <div className="flex flex-col">
-              <div className="text-center mb-7">
-                <h1 className="font-headline text-[26px] sm:text-[28px] font-bold text-on-surface tracking-tight">
+              <div className="text-center mb-4 sm:mb-5">
+                <h1 className="font-headline text-[24px] sm:text-[26px] font-bold text-on-surface tracking-tight">
                   Sign in to your portal
                 </h1>
-                <p className="font-body text-[14px] text-on-surface-muted mt-2 leading-relaxed">
+                <p className="font-body text-[13px] text-on-surface-muted mt-1 leading-snug">
                   Enter your institutional email, roll number, or faculty ID and password.
                 </p>
               </div>
 
-              <form onSubmit={handleLogin} className="flex flex-col gap-5" noValidate>
+              <form onSubmit={handleLogin} className="flex flex-col gap-3.5 sm:gap-4" noValidate>
                 {submitting && <AppBrandLoader variant="auth" overlay />}
                 <label className="flex flex-col gap-1.5">
                   <span className="font-label text-[13px] font-bold text-on-surface">

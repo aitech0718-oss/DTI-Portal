@@ -3,7 +3,7 @@ import { CloudUpload, Eye, FileText, Trash2 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { formatDateTime } from '../../lib/exportUtils';
 import { deleteReviewTemplate, uploadReviewTemplate } from '../../services/portalService';
-import { Badge, BTN_OUTLINE, BTN_PRIMARY, Card, EmptyState, INPUT_CLS, Modal, SectionHeader } from '../ui/Primitives';
+import { Badge, BTN_OUTLINE, BTN_PRIMARY, Card, EmptyState, INPUT_CLS, Modal, PdfPreviewModal, SectionHeader } from '../ui/Primitives';
 
 export function TemplatesPage({ canManage = true }: { canManage?: boolean }) {
   const { session, db, refresh, notify, openPdfPreview } = usePortal();
@@ -14,6 +14,7 @@ export function TemplatesPage({ canManage = true }: { canManage?: boolean }) {
   const [desc, setDesc] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [localPreview, setLocalPreview] = useState<{ url: string; fileName: string } | null>(null);
 
   const stages = useMemo(
     () => (db ? [...db.review_stages].sort((a, b) => a.stage_number - b.stage_number) : []),
@@ -169,18 +170,17 @@ export function TemplatesPage({ canManage = true }: { canManage?: boolean }) {
                 </div>
               </div>
               <span className={BTN_OUTLINE}>Browse File</span>
-              <input type="file" accept="application/pdf" required onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="hidden" />
+              <input type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="hidden" />
             </label>
             {file && (
               <div className="flex justify-end">
-                <a
-                  href={URL.createObjectURL(file)}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={() => setLocalPreview({ url: URL.createObjectURL(file), fileName: file.name })}
                   className="inline-flex items-center gap-1.5 font-label text-[12px] text-primary hover:underline"
                 >
                   <Eye className="w-3.5 h-3.5" /> Preview Selected PDF
-                </a>
+                </button>
               </div>
             )}
           </div>
@@ -192,6 +192,16 @@ export function TemplatesPage({ canManage = true }: { canManage?: boolean }) {
           </div>
         </form>
       </Modal>
+
+      <PdfPreviewModal
+        open={Boolean(localPreview)}
+        url={localPreview?.url ?? null}
+        fileName={localPreview?.fileName ?? 'Template Preview.pdf'}
+        onClose={() => {
+          if (localPreview?.url) URL.revokeObjectURL(localPreview.url);
+          setLocalPreview(null);
+        }}
+      />
     </div>
   );
 }

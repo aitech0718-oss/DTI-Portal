@@ -2200,38 +2200,30 @@ export function ReviewerPortal() {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {rows.map((r) => (
-                  <Card key={r.student.id} className="p-4 sm:p-5 flex flex-col gap-3">
+                  <Card key={r.student.id} className="p-4 flex flex-col gap-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <Badge tone="primary" mono>{r.student.roll_number}</Badge>
-                      <span className="font-mono text-[12px] text-on-surface-muted font-semibold">{r.teamDisplay}</span>
-                    </div>
-                    <h2 className="font-headline text-title-md text-on-surface">{r.student.student_name}</h2>
-                    <div className="p-3.5 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-body text-[12px] text-on-surface-muted">Reviewer</span>
+                      <div className="flex items-center gap-1.5">
                         {r.mark && (
                           <Badge tone={r.mark.is_published ? 'success' : 'warning'}>
                             {r.mark.is_published ? 'Published' : 'Draft'}
                           </Badge>
                         )}
-                      </div>
-                      <p className="font-headline text-headline-md text-primary tabular-nums">
-                        {r.mark ? r.mark.marks_obtained : '—'}/{activeStage?.max_marks ?? 25}
-                      </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {criteria.map((c) => {
-                          const val = r.mark?.criteria_scores?.[c.key];
-                          return (
-                            <span
-                              key={c.key}
-                              className="px-2.5 py-0.5 rounded-full bg-surface border border-primary/25 font-mono text-[11px] text-primary tabular-nums"
-                            >
-                              {c.label.slice(0, 4)}:{val !== undefined ? val : '—'}/{c.max_marks ?? activeStage?.max_marks}
-                            </span>
-                          );
-                        })}
+                        <span className="font-mono text-[12px] text-on-surface-muted font-semibold">{r.teamDisplay}</span>
                       </div>
                     </div>
+                    <h2 className="font-headline text-title-md text-on-surface">{r.student.student_name}</h2>
+                    <p className="font-body text-[12px] text-primary">
+                      Reviewer: {r.reviewer?.faculty_name ?? '—'}
+                    </p>
+                    {activeStage && (
+                      <CriteriaScoreBreakdown
+                        stage={activeStage}
+                        criteriaScores={r.mark?.criteria_scores}
+                        total={r.mark?.marks_obtained ?? 0}
+                        maxMarks={activeStage.max_marks}
+                      />
+                    )}
                   </Card>
                 ))}
               </div>
