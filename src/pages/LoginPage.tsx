@@ -134,7 +134,7 @@ export function LoginPage({ forcePasswordChange = false }: LoginPageProps) {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-[#FCFAFD] text-on-surface flex flex-col justify-between px-4 py-2 sm:py-3">
+    <div className="min-h-[100dvh] bg-[#FCFAFD] text-on-surface flex flex-col justify-center gap-4 sm:gap-0 sm:justify-between px-4 py-4 sm:py-3">
       {/* Top Brand Header matching reference image */}
       <header className="w-full max-w-4xl mx-auto flex flex-col items-center gap-1.5 shrink-0">
         <div className="h-10 sm:h-12 flex items-center justify-center" aria-label="Official REC Logo Placeholder">
@@ -161,8 +161,8 @@ export function LoginPage({ forcePasswordChange = false }: LoginPageProps) {
       </header>
 
       {/* Centered Single White Card matching reference proportions */}
-      <main className="flex-1 flex items-center justify-center py-2 sm:py-4">
-        <div className="w-full max-w-[460px] bg-surface border border-outline-subtle rounded-[22px] shadow-[0_10px_35px_-12px_rgba(49,0,72,0.12)] px-6 sm:px-8 py-5 sm:py-7">
+      <main className="sm:flex-1 flex items-center justify-center py-0 sm:py-4">
+        <div className="w-full max-w-[460px] bg-surface border border-outline-subtle rounded-[22px] shadow-[0_10px_35px_-12px_rgba(49,0,72,0.12)] px-5 sm:px-8 py-5 sm:py-7">
           {view === 'login' ? (
             <div className="flex flex-col">
               <div className="text-center mb-4 sm:mb-5">
