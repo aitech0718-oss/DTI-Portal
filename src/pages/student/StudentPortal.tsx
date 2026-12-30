@@ -2214,8 +2214,21 @@ export function StudentPortal() {
         const canUpload = Boolean(myTeamData && myTeamData.team.is_finalized && myTeamData.project?.verification_status === 'verified');
         const mySdgs = myTeamData ? (db.sdg_submissions ?? []).filter((s) => s.team_id === myTeamData.team.id) : [];
         const attachedSdg = mySdgs.find((s) => (s.attached_stage_ids ?? []).includes(stage.id));
-        const activeTemplateId = stage.file_templates?.[selectedUploadSlot];
-        const activeTemplate = activeTemplateId ? (db.review_templates ?? []).find((t) => t.id === activeTemplateId) : undefined;
+        const resolveTemplateForSlot = (slotLabel: string) => {
+          const allTmpls = db.review_templates ?? [];
+          const explicitId = stage.file_templates?.[slotLabel];
+          if (explicitId) {
+            const found = allTmpls.find((t) => t.id === explicitId);
+            if (found) return found;
+          }
+          const lower = slotLabel.trim().toLowerCase();
+          return (
+            allTmpls.find((t) => t.stage_id === stage.id && t.document_label.trim().toLowerCase() === lower) ??
+            allTmpls.find((t) => !t.stage_id && t.document_label.trim().toLowerCase() === lower) ??
+            (lower === 'review pdf' ? allTmpls.find((t) => t.stage_id === stage.id) : undefined)
+          );
+        };
+        const activeTemplate = resolveTemplateForSlot(selectedUploadSlot);
         const activeSub = submissions.find((s) => s.document_label === selectedUploadSlot) ?? (selectedUploadSlot === 'Review PDF' ? submissions[0] : undefined);
         const upKey = `${stage.id}:${selectedUploadSlot}`;
 
@@ -2311,8 +2324,7 @@ export function StudentPortal() {
                   {slots.map((lbl) => {
                     const existing = submissions.find((s) => s.document_label === lbl) ?? (lbl === 'Review PDF' ? submissions[0] : undefined);
                     const isSelected = selectedUploadSlot === lbl;
-                    const tmplId = stage.file_templates?.[lbl];
-                    const tmpl = tmplId ? (db.review_templates ?? []).find((t) => t.id === tmplId) : undefined;
+                    const tmpl = resolveTemplateForSlot(lbl);
                     return (
                       <div
                         key={lbl}

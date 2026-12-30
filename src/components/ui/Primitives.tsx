@@ -275,6 +275,7 @@ export function Modal({
   subtitle,
   children,
   maxWidth = 'max-w-xl',
+  zIndexClass = 'z-50',
 }: {
   open: boolean;
   onClose: () => void;
@@ -282,10 +283,11 @@ export function Modal({
   subtitle?: string;
   children: React.ReactNode;
   maxWidth?: string;
+  zIndexClass?: string;
 }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-4 backdrop-blur-[2px]">
+    <div className={`fixed inset-0 ${zIndexClass} flex items-center justify-center bg-on-surface/40 p-4 backdrop-blur-[2px]`}>
       <div
         className={`w-full ${maxWidth} bg-surface border border-outline-subtle rounded-lg shadow-xl overflow-hidden flex flex-col max-h-[90vh]`}
       >
@@ -472,6 +474,7 @@ export function PdfPreviewModal({
       title={fileName}
       subtitle="Private Signed Review Document Preview"
       maxWidth="max-w-4xl"
+      zIndexClass="z-[65]"
     >
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2 bg-surface-canvas border border-outline-subtle rounded-md px-3.5 py-2.5">
