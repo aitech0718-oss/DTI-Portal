@@ -134,10 +134,10 @@ export function LoginPage({ forcePasswordChange = false }: LoginPageProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#FCFAFD] text-on-surface flex flex-col justify-between px-4 py-8">
+    <div className="h-[100dvh] max-h-[100dvh] overflow-hidden bg-[#FCFAFD] text-on-surface flex flex-col justify-between px-4 py-3 sm:py-4">
       {/* Top Brand Header matching reference image */}
-      <header className="w-full max-w-4xl mx-auto flex flex-col items-center gap-3 pt-2">
-        <div className="h-14 sm:h-16 flex items-center justify-center" aria-label="Official REC Logo Placeholder">
+      <header className="w-full max-w-4xl mx-auto flex flex-col items-center gap-2 shrink-0">
+        <div className="h-11 sm:h-14 flex items-center justify-center" aria-label="Official REC Logo Placeholder">
           <img
             src="/rec-logo.png"
             alt="Rajalakshmi Engineering College"
@@ -390,7 +390,7 @@ export function LoginPage({ forcePasswordChange = false }: LoginPageProps) {
       </main>
 
       {/* Bottom Footer matching reference image */}
-      <footer className="w-full max-w-4xl mx-auto flex flex-col items-center gap-1.5 pb-2">
+      <footer className="w-full max-w-4xl mx-auto flex flex-col items-center gap-1 shrink-0">
         <div className="w-full flex items-center gap-4">
           <div className="flex-1 h-px bg-gradient-to-r from-transparent via-[#D69A16]/50 to-[#D69A16]/70" />
           <p className="font-body text-[12px] text-primary whitespace-nowrap">

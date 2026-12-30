@@ -612,10 +612,16 @@ export async function saveCommonScheduleForAllReviewers(
     publish: boolean;
   }
 ): Promise<{ reviewerCount: number; notifiedStudents: number }> {
+  const { data: revRows } = await supabase.from('reviewers').select('id');
+  const reviewerIds =
+    revRows && revRows.length > 0
+      ? revRows.map((r) => r.id as string)
+      : db.reviewers.map((r) => r.id);
+
   let totalNotified = 0;
-  for (const rev of db.reviewers) {
+  for (const revId of reviewerIds) {
     const res = await saveCommonReviewSchedule(actor, db, {
-      reviewerId: rev.id,
+      reviewerId: revId,
       stageId: payload.stageId,
       scheduledDate: payload.scheduledDate,
       startTime: payload.startTime,
@@ -626,7 +632,7 @@ export async function saveCommonScheduleForAllReviewers(
     });
     totalNotified += res.notifiedStudents;
   }
-  return { reviewerCount: db.reviewers.length, notifiedStudents: totalNotified };
+  return { reviewerCount: reviewerIds.length, notifiedStudents: totalNotified };
 }
 
 export async function uploadReviewTemplate(
@@ -683,35 +689,40 @@ export async function uploadSdgSubmission(
     sdgGoals: string[];
     title: string;
     summary: string;
-    file: File;
+    file?: File | null;
   }
 ): Promise<void> {
-  if (payload.file.type !== 'application/pdf' && !payload.file.name.toLowerCase().endsWith('.pdf')) {
-    throw new Error('Only PDF files are permitted for SDG upload.');
+  let fileName = '';
+  let filePath = '';
+  let fileSize = 0;
+
+  if (payload.file) {
+    if (payload.file.size > 15 * 1024 * 1024) {
+      throw new Error('Supporting document size must not exceed 15 MB.');
+    }
+    const cleanName = payload.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    filePath = `${teamId}/sdg/${Date.now()}_${cleanName}`;
+    fileName = payload.file.name;
+    fileSize = payload.file.size;
+    const { error: upErr } = await supabase.storage
+      .from(STORAGE_BUCKET)
+      .upload(filePath, payload.file, { contentType: payload.file.type || 'application/pdf', upsert: false });
+    if (upErr) throw new Error(upErr.message);
   }
-  if (payload.file.size > 15 * 1024 * 1024) {
-    throw new Error('SDG PDF size must not exceed 15 MB.');
-  }
-  const cleanName = payload.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const filePath = `${teamId}/sdg/${Date.now()}_${cleanName}`;
-  const { error: upErr } = await supabase.storage
-    .from(STORAGE_BUCKET)
-    .upload(filePath, payload.file, { contentType: 'application/pdf', upsert: false });
-  if (upErr) throw new Error(upErr.message);
 
   const { error: insErr } = await supabase.from('sdg_submissions').insert({
     team_id: teamId,
     sdg_goals: payload.sdgGoals,
     title: payload.title.trim(),
     summary: payload.summary.trim(),
-    file_name: payload.file.name,
+    file_name: fileName,
     file_path: filePath,
-    file_size_bytes: payload.file.size,
+    file_size_bytes: fileSize,
     uploaded_by: actor.auth_user_id,
     attached_stage_ids: [],
   });
   if (insErr) {
-    await supabase.storage.from(STORAGE_BUCKET).remove([filePath]);
+    if (filePath) await supabase.storage.from(STORAGE_BUCKET).remove([filePath]);
     throw new Error(insErr.message);
   }
 }

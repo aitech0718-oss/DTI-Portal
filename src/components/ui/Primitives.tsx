@@ -474,21 +474,34 @@ export function PdfPreviewModal({
       maxWidth="max-w-4xl"
     >
       <div className="flex flex-col gap-3">
-        <div className="flex items-center justify-between bg-surface-canvas border border-outline-subtle rounded-md px-3.5 py-2">
-          <div className="flex items-center gap-2 text-on-surface min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-surface-canvas border border-outline-subtle rounded-md px-3.5 py-2.5">
+          <div className="flex items-center gap-2 text-on-surface min-w-0 flex-1">
             <FileText className="w-4 h-4 text-primary shrink-0" />
             <span className="font-mono text-mono-sm truncate">{fileName}</span>
           </div>
-          <a
-            href={url}
-            download={fileName}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-primary text-on-primary font-label text-label-sm hover:bg-on-primary-container shrink-0"
-          >
-            <Download className="w-3.5 h-3.5" /> Download PDF
-          </a>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-outline bg-surface text-primary font-label text-label-sm hover:bg-primary-container"
+            >
+              Open Full View
+            </a>
+            <a
+              href={url}
+              download={fileName}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-primary text-on-primary font-label text-label-sm hover:bg-on-primary-container"
+            >
+              <Download className="w-3.5 h-3.5" /> Download PDF
+            </a>
+          </div>
         </div>
-        <div className="w-full h-[65vh] rounded-md border border-outline-subtle overflow-hidden bg-surface-canvas">
-          <iframe src={url} title={fileName} className="w-full h-full" />
+        <p className="sm:hidden font-body text-[12px] text-on-surface-muted bg-primary-container/30 border border-primary/15 rounded-md px-3 py-2">
+          On mobile devices, tap <strong>Open Full View</strong> or <strong>Download PDF</strong> if the inline preview appears blank.
+        </p>
+        <div className="w-full h-[55vh] sm:h-[65vh] rounded-md border border-outline-subtle overflow-hidden bg-surface-canvas">
+          <iframe src={`${url}#toolbar=1&navpanes=0`} title={fileName} className="w-full h-full" />
         </div>
       </div>
     </Modal>

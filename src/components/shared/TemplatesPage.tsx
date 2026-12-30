@@ -131,16 +131,59 @@ export function TemplatesPage({ canManage = true }: { canManage?: boolean }) {
           }}
           className="flex flex-col gap-3"
         >
-          <select value={stageId} onChange={(e) => setStageId(e.target.value)} className={INPUT_CLS}>
-            <option value="">General (All Reviews)</option>
-            {stages.map((s) => (
-              <option key={s.id} value={s.id}>{s.name} — {s.subtitle}</option>
-            ))}
-          </select>
-          <input required value={docLabel} onChange={(e) => setDocLabel(e.target.value)} placeholder="Document Slot Name (e.g., Literature Survey, Review Report)" className={INPUT_CLS} />
-          <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Template Title *" className={INPUT_CLS} />
-          <textarea rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Short instructions (optional)" className={INPUT_CLS} />
-          <input type="file" accept="application/pdf" required onChange={(e) => setFile(e.target.files?.[0] ?? null)} className={INPUT_CLS} />
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-[11px] uppercase text-on-surface-muted">Review Stage</span>
+            <select value={stageId} onChange={(e) => setStageId(e.target.value)} className={INPUT_CLS}>
+              <option value="">General (All Reviews)</option>
+              {stages.map((s) => (
+                <option key={s.id} value={s.id}>{s.name} — {s.subtitle}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-[11px] uppercase text-on-surface-muted">Document Slot Name</span>
+            <input required value={docLabel} onChange={(e) => setDocLabel(e.target.value)} placeholder="e.g., Literature Survey, Review Report" className={INPUT_CLS} />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-[11px] uppercase text-on-surface-muted">Template Title *</span>
+            <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Enter template title" className={INPUT_CLS} />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-[11px] uppercase text-on-surface-muted">Short Instructions (Optional)</span>
+            <textarea rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Short instructions for students..." className={INPUT_CLS} />
+          </label>
+          <div className="flex flex-col gap-2">
+            <span className="font-label text-[11px] uppercase text-primary">Template PDF File (Max 15 MB)</span>
+            <label className="p-4 rounded-xl border-2 border-dashed border-outline bg-surface-canvas flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:border-primary transition-colors">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-10 h-10 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
+                  <CloudUpload className="w-5 h-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="font-label text-body-sm font-bold text-on-surface truncate">
+                    {file ? file.name : 'Choose PDF template to upload'}
+                  </p>
+                  <p className="font-body text-[11px] text-on-surface-muted">
+                    {file ? `${(file.size / 1024 / 1024).toFixed(2)} MB • PDF ready` : 'application/pdf, .pdf • Max 15 MB'}
+                  </p>
+                </div>
+              </div>
+              <span className={BTN_OUTLINE}>Browse File</span>
+              <input type="file" accept="application/pdf" required onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="hidden" />
+            </label>
+            {file && (
+              <div className="flex justify-end">
+                <a
+                  href={URL.createObjectURL(file)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-label text-[12px] text-primary hover:underline"
+                >
+                  <Eye className="w-3.5 h-3.5" /> Preview Selected PDF
+                </a>
+              </div>
+            )}
+          </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setUploadOpen(false)} className={BTN_OUTLINE}>Cancel</button>
             <button type="submit" disabled={uploading} className={BTN_PRIMARY}>

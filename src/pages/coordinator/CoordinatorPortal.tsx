@@ -267,7 +267,6 @@ export function CoordinatorPortal() {
             {revSummaryViewMode === 'card' ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {reviewers.map((r) => {
-                  const pubCount = db.review_schedules.filter((s) => s.reviewer_id === r.reviewer.id && s.status === 'published').length;
                   const revExt = students.filter((s) => s.reviewer?.id === r.reviewer.id && s.student.is_external_dept);
                   const deptCounts: Record<string, number> = {};
                   revExt.forEach((s) => {
@@ -276,12 +275,9 @@ export function CoordinatorPortal() {
                   });
                   return (
                     <div key={r.reviewer.id} className="p-4 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="font-headline text-title-md text-on-surface truncate">{r.reviewer.faculty_name}</p>
-                          <p className="font-mono text-[11px] text-primary font-semibold">{r.reviewer.faculty_id}</p>
-                        </div>
-                        <Badge tone={pubCount > 0 ? 'success' : 'neutral'}>{pubCount}/{stages.length} Published</Badge>
+                      <div className="min-w-0">
+                        <p className="font-headline text-title-md text-on-surface truncate">{r.reviewer.faculty_name}</p>
+                        <p className="font-mono text-[11px] text-primary font-semibold">{r.reviewer.faculty_id}</p>
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-[12px]">
                         <div className="p-2.5 rounded-lg bg-white border border-outline-subtle">
@@ -672,6 +668,22 @@ export function CoordinatorPortal() {
             eyebrow="Common Academic Calendar"
             title="Common Review Schedule"
             subtitle="Set one common review schedule per stage applied uniformly across all faculty reviewers and students."
+            actions={
+              <button
+                type="button"
+                onClick={() => {
+                  const nextNum = stages.length > 0 ? Math.max(...stages.map((s) => s.stage_number)) + 1 : 0;
+                  setNewStageName(`${nextNum}th Review`);
+                  setNewStageSubtitle('');
+                  setNewStageMax(50);
+                  setNewStageDeadline('');
+                  setAddStageOpen(true);
+                }}
+                className={BTN_PRIMARY}
+              >
+                <Plus className="w-4 h-4" /> Add Extra Schedule
+              </button>
+            }
           />
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             {stages.map((stg) => {
@@ -704,23 +716,50 @@ export function CoordinatorPortal() {
                       </p>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSchModal({
-                        stageId: stg.id,
-                        stageName: stg.name,
-                        date: sample?.scheduled_date ?? new Date().toISOString().slice(0, 10),
-                        startTime: sample?.start_time ?? '09:00 AM',
-                        endTime: sample?.end_time ?? '12:00 PM',
-                        venue: sample?.venue ?? 'Design Thinking Lab',
-                        instructions: sample?.instructions ?? '',
-                      })
-                    }
-                    className={sample ? BTN_OUTLINE : BTN_PRIMARY}
-                  >
-                    <Calendar className="w-4 h-4" /> {sample ? 'Edit Common Schedule' : 'Set Common Schedule'}
-                  </button>
+                  <div className="flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSchModal({
+                          stageId: stg.id,
+                          stageName: stg.name,
+                          date: sample?.scheduled_date ?? new Date().toISOString().slice(0, 10),
+                          startTime: sample?.start_time ?? '09:00 AM',
+                          endTime: sample?.end_time ?? '12:00 PM',
+                          venue: sample?.venue ?? 'Design Thinking Lab',
+                          instructions: sample?.instructions ?? '',
+                        })
+                      }
+                      className={sample ? BTN_OUTLINE : BTN_PRIMARY}
+                    >
+                      <Calendar className="w-4 h-4" /> {sample ? 'Edit Common Schedule' : 'Set Common Schedule'}
+                    </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveView('reviews')}
+                        className="font-label text-[11px] text-primary hover:underline"
+                      >
+                        Split Marks →
+                      </button>
+                      {stages.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await deleteReviewStage(stg.id);
+                              await refresh();
+                            } catch (err) {
+                              notify(err instanceof Error ? err.message : 'Unable to delete schedule.', 'error');
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 font-label text-[11px] text-error hover:underline"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Delete
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </Card>
               );
             })}

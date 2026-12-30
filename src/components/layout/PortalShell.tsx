@@ -203,8 +203,8 @@ export function PortalShell({
       )}
 
       {/* Right Workspace Shell */}
-      <div className="flex-1 min-w-0 flex flex-col lg:h-screen lg:overflow-y-auto">
-        <header className="h-16 bg-surface border-b border-outline-subtle px-3.5 lg:px-6 flex items-center justify-between gap-2.5 sticky top-0 z-20">
+      <div className="flex-1 min-w-0 flex flex-col pt-16 lg:pt-0 lg:h-screen lg:overflow-y-auto">
+        <header className="h-16 bg-surface border-b border-outline-subtle px-3.5 lg:px-6 flex items-center justify-between gap-2.5 fixed top-0 inset-x-0 lg:sticky lg:top-0 z-30">
           <div className="flex items-center gap-2.5 flex-1 max-w-md min-w-0">
             <button
               type="button"

@@ -441,10 +441,13 @@ export function ReviewerPortal() {
       notify('This notification has no linked page.', 'info');
       return;
     }
-    if (view === 'assigned-teams' && n.target_record_id) {
+    if ((view === 'assigned-teams' || view === 'teams') && n.target_record_id) {
       const target = assignedTeams.find((t) => t.team.id === n.target_record_id);
       if (target) setViewingTeam(target);
-      else notify('The referenced team is no longer assigned to you.', 'error');
+      setActiveView('assigned-teams');
+      return;
+    }
+    if (view === 'teams') {
       setActiveView('assigned-teams');
       return;
     }
@@ -3573,47 +3576,56 @@ export function ReviewerPortal() {
                           <p className="font-body text-[12px] text-on-surface-muted">
                             Dept: <strong>{req.department}</strong> • Sem {req.semester}{req.section ? ` • Sec ${req.section}` : ''}
                           </p>
-                          {(req.email || req.phone) && (
-                            <p className="font-mono text-[11px] text-primary break-all">{[req.email, req.phone].filter(Boolean).join(' • ')}</p>
+                          {req.email && (
+                            <p className="font-mono text-[11px] text-primary break-all">{req.email}</p>
                           )}
                           {req.status === 'pending' && (
-                            <div className="flex flex-wrap gap-2 justify-end">
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  if (!projectRemarks.trim()) {
-                                    notify('Enter remarks in the box above before rejecting.', 'error');
-                                    return;
-                                  }
-                                  try {
-                                    await reviewOtherDeptMemberRequest(req.id, 'rejected', projectRemarks);
-                                    setProjectRemarks('');
-                                    await refresh();
-                                    notify('Other-department request rejected.', 'info');
-                                  } catch (err) {
-                                    notify(err instanceof Error ? err.message : 'Failed.', 'error');
-                                  }
-                                }}
-                                className="px-3 py-1 rounded-full bg-error-container text-error font-label text-[11px]"
-                              >
-                                Reject
-                              </button>
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  try {
-                                    await reviewOtherDeptMemberRequest(req.id, 'approved', projectRemarks);
-                                    setProjectRemarks('');
-                                    await refresh();
-                                    notify(`Approved ${req.student_name} (${req.department})!`, 'success');
-                                  } catch (err) {
-                                    notify(err instanceof Error ? err.message : 'Failed.', 'error');
-                                  }
-                                }}
-                                className="px-3 py-1 rounded-full bg-success text-on-success font-label text-[11px]"
-                              >
-                                Approve Member
-                              </button>
+                            <div className="flex flex-col gap-2 pt-1">
+                              <input
+                                type="text"
+                                value={projectRemarks}
+                                onChange={(e) => setProjectRemarks(e.target.value)}
+                                placeholder="Remarks (required if rejecting)..."
+                                className={`${INPUT_CLS} py-1.5 text-[12px]`}
+                              />
+                              <div className="flex flex-wrap gap-2 justify-end">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    if (!projectRemarks.trim()) {
+                                      setProjectRemarks('Please review and resubmit with valid details.');
+                                      return;
+                                    }
+                                    try {
+                                      await reviewOtherDeptMemberRequest(req.id, 'rejected', projectRemarks);
+                                      setProjectRemarks('');
+                                      setViewingTeam(null);
+                                      await refresh();
+                                    } catch (err) {
+                                      notify(err instanceof Error ? err.message : 'Failed.', 'error');
+                                    }
+                                  }}
+                                  className="px-3.5 py-1.5 rounded-full bg-error-container text-error font-label text-[11px]"
+                                >
+                                  Reject
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      await reviewOtherDeptMemberRequest(req.id, 'approved', projectRemarks);
+                                      setProjectRemarks('');
+                                      setViewingTeam(null);
+                                      await refresh();
+                                    } catch (err) {
+                                      notify(err instanceof Error ? err.message : 'Failed.', 'error');
+                                    }
+                                  }}
+                                  className="px-3.5 py-1.5 rounded-full bg-success text-on-success font-label text-[11px]"
+                                >
+                                  Approve Member
+                                </button>
+                              </div>
                             </div>
                           )}
                         </div>

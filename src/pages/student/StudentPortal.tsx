@@ -1073,9 +1073,9 @@ export function StudentPortal() {
                             </Badge>
                           </div>
                           <p className="font-mono text-[11px] text-primary">{req.roll_number} • {req.department}</p>
-                          {(req.email || req.phone) && (
+                          {req.email && (
                             <p className="font-body text-[11px] text-on-surface-muted break-all">
-                              {[req.email, req.phone].filter(Boolean).join(' • ')}
+                              {req.email}
                             </p>
                           )}
                           {req.reviewer_remarks && (
@@ -1965,39 +1965,54 @@ export function StudentPortal() {
         </div>
       )}
 
-      {/* ==================== SDG UPLOAD (Separate Sidebar Page) ==================== */}
+      {/* ==================== SDG SUBMISSION (Matches 1st Pasted Image) ==================== */}
       {activeView === 'sdg' && (
         <div className="flex flex-col gap-4">
-          <SectionHeader
-            eyebrow="UN Sustainable Development Goals"
-            title="SDG Submission Upload"
-            subtitle="Upload your SDG alignment PDF separately, then attach it inside any review details pop-up."
-          />
+          <div>
+            <h1 className="font-headline text-headline-lg text-primary">SDG Submission</h1>
+            <p className="font-body text-body-sm text-on-surface-muted mt-0.5">
+              Map your capstone project to a UN Sustainable Development Goal and upload supporting justification.
+            </p>
+          </div>
           {!myTeamData ? (
-            <EmptyState icon={<Globe className="w-5 h-5" />} title="Form a Team First" description="Create or join a team before uploading your SDG submission." />
+            <EmptyState icon={<Globe className="w-5 h-5" />} title="Form a Team First" description="Create or join a team before submitting your SDG record." />
           ) : (() => {
             const mySdgs = (db.sdg_submissions ?? []).filter((s) => s.team_id === myTeamData.team.id);
-            const SDG_LIST = Array.from({ length: 17 }, (_, i) => `SDG ${i + 1}`);
+            const UN_SDGS = [
+              'SDG 1: No Poverty',
+              'SDG 2: Zero Hunger',
+              'SDG 3: Good Health and Well-Being',
+              'SDG 4: Quality Education',
+              'SDG 5: Gender Equality',
+              'SDG 6: Clean Water and Sanitation',
+              'SDG 7: Affordable and Clean Energy',
+              'SDG 8: Decent Work and Economic Growth',
+              'SDG 9: Industry, Innovation and Infrastructure',
+              'SDG 10: Reduced Inequalities',
+              'SDG 11: Sustainable Cities and Communities',
+              'SDG 12: Responsible Consumption and Production',
+              'SDG 13: Climate Action',
+              'SDG 14: Life Below Water',
+              'SDG 15: Life on Land',
+              'SDG 16: Peace, Justice and Strong Institutions',
+              'SDG 17: Partnerships for the Goals',
+            ];
+            const selectedGoal = sdgGoals[0] || 'SDG 9: Industry, Innovation and Infrastructure';
             return (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                <Card className="lg:col-span-6 p-5 flex flex-col gap-3.5">
-                  <h2 className="font-headline text-title-md text-on-surface">Upload SDG Alignment PDF</h2>
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                <Card className="lg:col-span-6 p-5 flex flex-col gap-4">
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
-                      if (!sdgFile) {
-                        notify('Please select an SDG PDF file.', 'error');
-                        return;
-                      }
-                      if (sdgGoals.length === 0) {
-                        notify('Select at least one SDG goal.', 'error');
+                      if (!sdgSummary.trim()) {
+                        notify('Please enter the SDG Impact Description.', 'error');
                         return;
                       }
                       setUploadingSdg(true);
                       try {
                         await uploadSdgSubmission(session, myTeamData.team.id, {
-                          sdgGoals,
-                          title: sdgTitle,
+                          sdgGoals: [selectedGoal],
+                          title: sdgTitle.trim() || selectedGoal,
                           summary: sdgSummary,
                           file: sdgFile,
                         });
@@ -2005,54 +2020,87 @@ export function StudentPortal() {
                         setSdgSummary('');
                         setSdgFile(null);
                         await refresh();
-                        notify('SDG submission uploaded! You can now attach it inside Reviews & Marks.', 'success');
+                        notify('SDG record submitted!', 'success');
                       } catch (err) {
-                        notify(err instanceof Error ? err.message : 'SDG upload failed.', 'error');
+                        notify(err instanceof Error ? err.message : 'SDG submission failed.', 'error');
                       } finally {
                         setUploadingSdg(false);
                       }
                     }}
-                    className="flex flex-col gap-3"
+                    className="flex flex-col gap-4"
                   >
-                    <div>
-                      <p className="font-label text-[11px] uppercase text-on-surface-muted mb-1.5">Select SDG Goals *</p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {SDG_LIST.map((g) => {
-                          const active = sdgGoals.includes(g);
-                          return (
-                            <button
-                              key={g}
-                              type="button"
-                              onClick={() =>
-                                setSdgGoals((prev) => (active ? prev.filter((x) => x !== g) : [...prev, g]))
-                              }
-                              className={`px-2.5 py-1 rounded-full font-label text-[11px] border ${
-                                active
-                                  ? 'bg-primary text-on-primary border-primary'
-                                  : 'bg-surface-canvas text-on-surface border-outline-subtle'
-                              }`}
-                            >
-                              {g}
-                            </button>
-                          );
-                        })}
-                      </div>
+                    <label className="flex flex-col gap-1.5">
+                      <span className="font-label text-[13px] font-bold text-on-surface">Select UN SDG</span>
+                      <select
+                        value={selectedGoal}
+                        onChange={(e) => setSdgGoals([e.target.value])}
+                        className={INPUT_CLS}
+                      >
+                        {UN_SDGS.map((g) => (
+                          <option key={g} value={g}>{g}</option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="flex flex-col gap-1.5">
+                      <span className="font-label text-[13px] font-bold text-on-surface">SDG Impact Description</span>
+                      <textarea
+                        rows={3}
+                        required
+                        value={sdgSummary}
+                        onChange={(e) => setSdgSummary(e.target.value)}
+                        placeholder="Explain how your project contributes to the selected SDG targets..."
+                        className={INPUT_CLS}
+                      />
+                    </label>
+
+                    <label className="flex flex-col gap-1.5">
+                      <span className="font-label text-[13px] font-bold text-on-surface">Alignment Notes / Metrics (Optional)</span>
+                      <input
+                        value={sdgTitle}
+                        onChange={(e) => setSdgTitle(e.target.value)}
+                        placeholder="e.g. Target 9.c — Affordable ICT access"
+                        className={INPUT_CLS}
+                      />
+                    </label>
+
+                    <div className="flex flex-col gap-1.5">
+                      <span className="font-label text-[12px] font-bold text-primary">Supporting Document (Optional PDF/Image)</span>
+                      <label className="p-3.5 rounded-xl border border-dashed border-outline bg-surface-canvas flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:border-primary transition-colors">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-10 h-10 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
+                            <CloudUpload className="w-5 h-5" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-label text-body-sm font-bold text-on-surface truncate">
+                              {sdgFile ? sdgFile.name : 'Choose file to upload'}
+                            </p>
+                            <p className="font-body text-[11px] text-on-surface-muted">.pdf,.png,.jpg,.jpeg • Max 15 MB</p>
+                          </div>
+                        </div>
+                        <span className={BTN_OUTLINE}>Browse File</span>
+                        <input
+                          type="file"
+                          accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/*"
+                          onChange={(e) => setSdgFile(e.target.files?.[0] ?? null)}
+                          className="hidden"
+                        />
+                      </label>
                     </div>
-                    <input required value={sdgTitle} onChange={(e) => setSdgTitle(e.target.value)} placeholder="SDG Submission Title *" className={INPUT_CLS} />
-                    <textarea rows={3} required value={sdgSummary} onChange={(e) => setSdgSummary(e.target.value)} placeholder="How your project addresses these SDG goals *" className={INPUT_CLS} />
-                    <input type="file" accept="application/pdf" required onChange={(e) => setSdgFile(e.target.files?.[0] ?? null)} className={INPUT_CLS} />
-                    <button type="submit" disabled={uploadingSdg} className={`${BTN_PRIMARY} self-start`}>
-                      <CloudUpload className="w-4 h-4" /> {uploadingSdg ? 'Uploading...' : 'Upload SDG PDF'}
+
+                    <button type="submit" disabled={uploadingSdg} className={`${BTN_PRIMARY} w-full py-2.5`}>
+                      <Send className="w-4 h-4" /> {uploadingSdg ? 'Submitting...' : 'Submit SDG Record'}
                     </button>
                   </form>
                 </Card>
 
                 <Card className="lg:col-span-6 p-5 flex flex-col gap-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-headline text-title-md text-on-surface">Uploaded SDG Submissions ({mySdgs.length})</h2>
+                  <div className="flex items-center gap-2">
+                    <Globe className="w-5 h-5 text-primary shrink-0" />
+                    <h2 className="font-headline text-title-md text-on-surface">Submitted SDG Records</h2>
                   </div>
                   {mySdgs.length === 0 ? (
-                    <p className="font-body text-body-sm text-on-surface-muted">No SDG submission uploaded yet.</p>
+                    <p className="font-body text-body-sm text-on-surface-muted">No SDG submissions yet.</p>
                   ) : (
                     <div className="flex flex-col gap-2.5">
                       {mySdgs.map((sdg) => (
@@ -2063,13 +2111,15 @@ export function StudentPortal() {
                                 <Badge key={g} tone="primary">{g}</Badge>
                               ))}
                             </div>
-                            <button type="button" onClick={() => void openPdfPreview(sdg.file_path, sdg.file_name)} className={BTN_OUTLINE}>
-                              <Eye className="w-3.5 h-3.5" /> Preview
-                            </button>
+                            {sdg.file_path && (
+                              <button type="button" onClick={() => void openPdfPreview(sdg.file_path, sdg.file_name)} className={BTN_OUTLINE}>
+                                <Eye className="w-3.5 h-3.5" /> Preview
+                              </button>
+                            )}
                           </div>
-                          <p className="font-headline text-title-md text-on-surface">{sdg.title}</p>
+                          {sdg.title && <p className="font-label text-body-sm font-bold text-on-surface">{sdg.title}</p>}
                           <p className="font-body text-[12px] text-on-surface-muted">{sdg.summary}</p>
-                          <p className="font-mono text-[11px] text-primary truncate">{sdg.file_name}</p>
+                          {sdg.file_name && <p className="font-mono text-[11px] text-primary truncate">{sdg.file_name}</p>}
                         </div>
                       ))}
                     </div>
@@ -2107,7 +2157,7 @@ export function StudentPortal() {
                   rollNumber: extRoll,
                   department: extDept,
                   email: extEmail,
-                  phone: extPhone,
+                  phone: '',
                   semester: extSem,
                   section: extSec,
                 });
@@ -2133,10 +2183,7 @@ export function StudentPortal() {
               <input required value={extRoll} onChange={(e) => setExtRoll(e.target.value)} placeholder="Roll Number *" className={INPUT_CLS} />
               <input required value={extDept} onChange={(e) => setExtDept(e.target.value)} placeholder="Department (e.g., CSE, ECE) *" className={INPUT_CLS} />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input type="email" required value={extEmail} onChange={(e) => setExtEmail(e.target.value)} placeholder="Institutional Email *" className={INPUT_CLS} />
-              <input required value={extPhone} onChange={(e) => setExtPhone(e.target.value)} placeholder="Mobile Number *" className={INPUT_CLS} />
-            </div>
+            <input type="email" required value={extEmail} onChange={(e) => setExtEmail(e.target.value)} placeholder="Institutional Email *" className={INPUT_CLS} />
             <div className="grid grid-cols-2 gap-3">
               <input type="number" min={1} max={8} value={extSem} onChange={(e) => setExtSem(Number(e.target.value))} placeholder="Semester" className={INPUT_CLS} />
               <input value={extSec} onChange={(e) => setExtSec(e.target.value)} placeholder="Section (optional)" className={INPUT_CLS} />
