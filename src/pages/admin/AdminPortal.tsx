@@ -122,12 +122,12 @@ export function AdminPortal() {
   const [activeView, setActiveView] = usePersistedView('admin', 'dashboard');
   const [focusedTicketId, setFocusedTicketId] = useState<string | null>(null);
 
-  const [stuViewMode, setStuViewMode] = useViewMode('adm_students', 'table');
-  const [revViewMode, setRevViewMode] = useViewMode('adm_reviewers', 'table');
-  const [teamViewMode, setTeamViewMode] = useViewMode('adm_teams', 'table');
+  const [stuViewMode, setStuViewMode] = useViewMode('adm_students', 'card');
+  const [revViewMode, setRevViewMode] = useViewMode('adm_reviewers', 'card');
+  const [teamViewMode, setTeamViewMode] = useViewMode('adm_teams', 'card');
   const [reviewViewMode, setReviewViewMode] = useViewMode('adm_reviews', 'card');
-  const [marksViewMode, setMarksViewMode] = useViewMode('adm_marks', 'table');
-  const [attViewMode, setAttViewMode] = useViewMode('adm_att', 'table');
+  const [marksViewMode, setMarksViewMode] = useViewMode('adm_marks', 'card');
+  const [attViewMode, setAttViewMode] = useViewMode('adm_att', 'card');
   const [docViewMode, setDocViewMode] = useViewMode('adm_docs', 'card');
   const [repViewMode, setRepViewMode] = useViewMode('adm_reports', 'card');
 

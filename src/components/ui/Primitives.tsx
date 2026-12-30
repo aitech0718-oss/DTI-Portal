@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -124,14 +124,33 @@ export function usePersistedView(storageKey: string, defaultView = 'dashboard'):
     return defaultView;
   });
 
+  useEffect(() => {
+    const onPopState = (e: PopStateEvent) => {
+      const stateView = (e.state as { view?: string } | null)?.view;
+      const hashView = window.location.hash.replace(/^#/, '');
+      const next = stateView || hashView || defaultView;
+      setViewState(next);
+      try {
+        sessionStorage.setItem(fullKey, next);
+        localStorage.setItem(fullKey, next);
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    if (!window.history.state?.view) {
+      window.history.replaceState({ view }, '', `#${view}`);
+    }
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [defaultView, fullKey]);
+
   const setView = (next: string) => {
+    if (next === view) return;
     setViewState(next);
     try {
       sessionStorage.setItem(fullKey, next);
       localStorage.setItem(fullKey, next);
-      if (window.location.hash !== `#${next}`) {
-        window.history.replaceState(null, '', `#${next}`);
-      }
+      window.history.pushState({ view: next }, '', `#${next}`);
     } catch {
       // ignore storage errors
     }
@@ -145,7 +164,7 @@ export function usePersistedView(storageKey: string, defaultView = 'dashboard'):
 // ============================================================================
 export type ViewMode = 'card' | 'table';
 
-export function useViewMode(storageKey: string, initial: ViewMode = 'table'): [ViewMode, (m: ViewMode) => void] {
+export function useViewMode(storageKey: string, initial: ViewMode = 'card'): [ViewMode, (m: ViewMode) => void] {
   const fullKey = `rec_dti_view_${storageKey}`;
   const [mode, setModeState] = useState<ViewMode>(() => {
     try {
@@ -427,44 +446,11 @@ export interface ToastItem {
   message: string;
 }
 
-export function ToastStack({
-  toasts,
-  onDismiss,
-}: {
+export function ToastStack(_props: {
   toasts: ToastItem[];
   onDismiss: (id: string) => void;
 }) {
-  if (toasts.length === 0) return null;
-  return (
-    <div className="fixed bottom-20 md:bottom-4 left-3 right-3 sm:left-auto sm:right-4 z-[70] flex flex-col gap-2 sm:max-w-sm sm:w-full pointer-events-none">
-      {toasts.map((t) => {
-        const toneCls =
-          t.tone === 'success'
-            ? 'bg-success-container text-on-success-container border-success/30'
-            : t.tone === 'error'
-            ? 'bg-error-container text-on-error-container border-error/30'
-            : 'bg-primary-container text-on-primary-container border-primary/30';
-        const Icon = t.tone === 'success' ? CheckCircle2 : t.tone === 'error' ? AlertCircle : Info;
-        return (
-          <div
-            key={t.id}
-            className={`pointer-events-auto flex items-start gap-2.5 p-3 rounded-md border shadow-md font-body text-body-md ${toneCls}`}
-          >
-            <Icon className="w-4 h-4 shrink-0 mt-0.5" />
-            <span className="flex-1 text-body-sm font-bold">{t.message}</span>
-            <button
-              type="button"
-              onClick={() => onDismiss(t.id)}
-              aria-label="Dismiss notification"
-              className="opacity-70 hover:opacity-100"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
+  return null;
 }
 
 export function PdfPreviewModal({

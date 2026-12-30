@@ -130,12 +130,12 @@ export function ReviewerPortal() {
   const [activeView, setActiveView] = usePersistedView('reviewer', 'dashboard');
 
   // View modes
-  const [studentsViewMode, setStudentsViewMode] = useViewMode('rev_students', 'table');
+  const [studentsViewMode, setStudentsViewMode] = useViewMode('rev_students', 'card');
   const [teamsViewMode, setTeamsViewMode] = useViewMode('rev_teams', 'card');
   const [scheduleViewMode, setScheduleViewMode] = useViewMode('rev_schedule', 'card');
-  const [submissionsViewMode, setSubmissionsViewMode] = useViewMode('rev_submissions', 'table');
-  const [overviewViewMode, setOverviewViewMode] = useViewMode('rev_marks_overview', 'table');
-  const [historyViewMode, setHistoryViewMode] = useViewMode('rev_history', 'table');
+  const [submissionsViewMode, setSubmissionsViewMode] = useViewMode('rev_submissions', 'card');
+  const [overviewViewMode, setOverviewViewMode] = useViewMode('rev_marks_overview', 'card');
+  const [historyViewMode, setHistoryViewMode] = useViewMode('rev_history', 'card');
   const [instructionsViewMode, setInstructionsViewMode] = useViewMode('rev_instructions', 'card');
   const [tasksViewMode, setTasksViewMode] = useViewMode('rev_tasks', 'card');
 
@@ -1179,30 +1179,63 @@ export function ReviewerPortal() {
           />
 
           {scheduleViewMode === 'card' ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {stages.map((stage) => {
                 const sch = myCommonSchedules.find((s) => s.stage_id === stage.id);
+                const isPublished = sch?.status === 'published';
                 return (
-                  <Card key={stage.id} className="p-4 flex flex-col justify-between gap-2.5">
-                    <div className="flex flex-col gap-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-headline text-title-md text-on-surface">{stage.name}</h3>
-                        <Badge tone={sch?.status === 'published' ? 'success' : sch ? 'warning' : 'neutral'}>
-                          {sch ? sch.status : 'Not Scheduled'}
+                  <Card
+                    key={stage.id}
+                    className={`p-5 flex flex-col justify-between gap-3.5 border-t-4 ${
+                      isPublished
+                        ? 'border-t-success'
+                        : sch
+                        ? 'border-t-warning'
+                        : 'border-t-outline-subtle'
+                    }`}
+                  >
+                    <div className="flex flex-col gap-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <Badge tone="primary" className="mb-1.5">Stage {stage.stage_number}</Badge>
+                          <h3 className="font-headline text-title-md text-on-surface">{stage.name}</h3>
+                          <p className="font-body text-[12px] text-on-surface-muted mt-0.5 line-clamp-1">{stage.subtitle}</p>
+                        </div>
+                        <Badge tone={isPublished ? 'success' : sch ? 'warning' : 'neutral'}>
+                          {sch ? sch.status : 'Pending'}
                         </Badge>
                       </div>
                       {sch ? (
-                        <>
-                          <p className="font-mono text-mono-sm text-primary tabular-nums">{formatDate(sch.scheduled_date)}</p>
-                          <p className="font-body text-body-sm text-on-surface">{sch.start_time} – {sch.end_time}</p>
-                          <p className="font-body text-[12px] text-on-surface-muted">{sch.venue}</p>
+                        <div className="p-3.5 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-2">
+                          <div className="flex items-center gap-2 text-body-sm">
+                            <Calendar className="w-4 h-4 text-primary shrink-0" />
+                            <span className="font-mono font-bold text-on-surface tabular-nums">
+                              {formatDate(sch.scheduled_date)}
+                            </span>
+                          </div>
+                          <p className="font-mono text-[12px] text-primary font-semibold">
+                            {sch.start_time} – {sch.end_time}
+                          </p>
+                          <p className="font-body text-[12px] text-on-surface-muted">
+                            Venue: <strong className="text-on-surface">{sch.venue}</strong>
+                          </p>
                           {sch.instructions && (
-                            <p className="font-body text-[12px] text-on-surface-muted border-t border-outline-subtle pt-1.5 mt-1">{sch.instructions}</p>
+                            <p className="font-body text-[12px] text-on-surface-muted border-t border-outline-subtle pt-2 mt-0.5 leading-relaxed">
+                              {sch.instructions}
+                            </p>
                           )}
-                        </>
+                        </div>
                       ) : (
-                        <p className="font-body text-body-sm text-on-surface-muted italic py-2">Awaiting Coordinator schedule.</p>
+                        <div className="p-4 rounded-xl bg-surface-canvas border border-dashed border-outline text-center">
+                          <p className="font-body text-[12px] text-on-surface-muted italic">
+                            Awaiting common schedule from Coordinator.
+                          </p>
+                        </div>
                       )}
+                    </div>
+                    <div className="pt-2 border-t border-outline-subtle flex items-center justify-between text-[11px] font-label text-on-surface-muted">
+                      <span>Max Marks</span>
+                      <span className="font-mono font-bold text-primary">{stage.max_marks}</span>
                     </div>
                   </Card>
                 );
@@ -1244,47 +1277,10 @@ export function ReviewerPortal() {
         </div>
       )}
 
-      {/* ==================== MARKS ENTRY (Redesigned to Reference Screenshot) ==================== */}
+      {/* ==================== MARKS ENTRY (Clean, Direct Entry) ==================== */}
       {activeView === 'evaluation' && (
         <div className="flex flex-col gap-4">
-          {/* Top rounded pill tabs: Mark Entry | Student Submissions | Reviewer Remarks */}
-          <div className="inline-flex flex-wrap items-center gap-1 p-1.5 rounded-full bg-surface border border-outline-subtle shadow-sm self-start">
-            <button
-              type="button"
-              onClick={() => setMarksTopTab('entry')}
-              className={`px-4 py-1.5 rounded-full font-label text-[13px] transition-colors ${
-                marksTopTab === 'entry'
-                  ? 'bg-primary text-on-primary shadow-sm'
-                  : 'text-on-surface-muted hover:text-primary'
-              }`}
-            >
-              Mark Entry
-            </button>
-            <button
-              type="button"
-              onClick={() => setMarksTopTab('submissions')}
-              className={`px-4 py-1.5 rounded-full font-label text-[13px] transition-colors ${
-                marksTopTab === 'submissions'
-                  ? 'bg-primary text-on-primary shadow-sm'
-                  : 'text-on-surface-muted hover:text-primary'
-              }`}
-            >
-              Student Submissions
-            </button>
-            <button
-              type="button"
-              onClick={() => setMarksTopTab('remarks')}
-              className={`px-4 py-1.5 rounded-full font-label text-[13px] transition-colors ${
-                marksTopTab === 'remarks'
-                  ? 'bg-primary text-on-primary shadow-sm'
-                  : 'text-on-surface-muted hover:text-primary'
-              }`}
-            >
-              Reviewer Remarks
-            </button>
-          </div>
-
-          {marksTopTab === 'entry' && (
+          {true && (
             <>
               {/* Title row + Enter Marks / Evaluation History toggle */}
               <div className="flex flex-wrap items-center justify-between gap-3">

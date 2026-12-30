@@ -102,11 +102,14 @@ export function CoordinatorPortal() {
   const [teamStatusFilter, setTeamStatusFilter] = useState('ALL');
   const [viewingTeam, setViewingTeam] = useState<EnrichedTeam | null>(null);
 
-  // Marks Overview state
+  // Marks Overview & Card/Table View Modes (Default Card)
   const [overviewStageId, setOverviewStageId] = useState('');
   const [overviewOrder, setOverviewOrder] = useState<'roll' | 'team'>('roll');
   const [overviewSearch, setOverviewSearch] = useState('');
-  const [overviewViewMode, setOverviewViewMode] = useViewMode('coord_marks_overview', 'table');
+  const [overviewViewMode, setOverviewViewMode] = useViewMode('coord_marks_overview', 'card');
+  const [revSummaryViewMode, setRevSummaryViewMode] = useViewMode('coord_rev_summary', 'card');
+  const [stuViewMode, setStuViewMode] = useViewMode('coord_students', 'card');
+  const [attViewMode, setAttViewMode] = useViewMode('coord_attendance', 'card');
 
   // Attendance state
   const [attStageId, setAttStageId] = useState('');
@@ -251,56 +254,102 @@ export function CoordinatorPortal() {
             </Card>
           </div>
 
-          <Card className="p-5 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
+          <Card className="p-4 sm:p-5 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-headline text-headline-md text-on-surface">Reviewer Progress Summary</h2>
-              <button type="button" onClick={() => setActiveView('marks-overview')} className="font-label text-label-sm text-primary hover:underline">
-                Open Marks Overview →
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <ViewToggle mode={revSummaryViewMode} onChange={setRevSummaryViewMode} />
+                <button type="button" onClick={() => setActiveView('marks-overview')} className="font-label text-label-sm text-primary hover:underline">
+                  Open Marks Overview →
+                </button>
+              </div>
             </div>
-            <div className="overflow-x-auto rounded-md border border-outline-subtle">
-              <table className="w-full text-left border-collapse">
-                <thead className="bg-surface-canvas border-b border-outline-subtle">
-                  <tr>
-                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Faculty</th>
-                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Students</th>
-                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Teams</th>
-                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Schedules Published</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-outline-subtle">
-                  {reviewers.map((r) => {
-                    const pubCount = db.review_schedules.filter((s) => s.reviewer_id === r.reviewer.id && s.status === 'published').length;
-                    const revExt = students.filter((s) => s.reviewer?.id === r.reviewer.id && s.student.is_external_dept);
-                    const deptCounts: Record<string, number> = {};
-                    revExt.forEach((s) => {
-                      const code = getDeptShortCode(s.student.department);
-                      deptCounts[code] = (deptCounts[code] ?? 0) + 1;
-                    });
-                    return (
-                      <tr key={r.reviewer.id}>
-                        <td className="px-4 py-2.5">
-                          <p className="font-label text-body-sm font-bold text-on-surface">{r.reviewer.faculty_name}</p>
-                          <p className="font-mono text-[11px] text-primary">{r.reviewer.faculty_id}</p>
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono text-[12px] tabular-nums">{r.assignedStudentsCount}</span>
-                            {revExt.length > 0 && (
-                              <Badge tone="warning" mono>
-                                Other: {revExt.length} ({Object.entries(deptCounts).map(([k, v]) => `${k}:${v}`).join(', ')})
-                              </Badge>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-2.5 font-mono text-[12px] tabular-nums">{r.assignedTeams.length}</td>
-                        <td className="px-4 py-2.5"><Badge tone={pubCount > 0 ? 'success' : 'neutral'}>{pubCount} / {stages.length}</Badge></td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            {revSummaryViewMode === 'card' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {reviewers.map((r) => {
+                  const pubCount = db.review_schedules.filter((s) => s.reviewer_id === r.reviewer.id && s.status === 'published').length;
+                  const revExt = students.filter((s) => s.reviewer?.id === r.reviewer.id && s.student.is_external_dept);
+                  const deptCounts: Record<string, number> = {};
+                  revExt.forEach((s) => {
+                    const code = getDeptShortCode(s.student.department);
+                    deptCounts[code] = (deptCounts[code] ?? 0) + 1;
+                  });
+                  return (
+                    <div key={r.reviewer.id} className="p-4 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-headline text-title-md text-on-surface truncate">{r.reviewer.faculty_name}</p>
+                          <p className="font-mono text-[11px] text-primary font-semibold">{r.reviewer.faculty_id}</p>
+                        </div>
+                        <Badge tone={pubCount > 0 ? 'success' : 'neutral'}>{pubCount}/{stages.length} Published</Badge>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-[12px]">
+                        <div className="p-2.5 rounded-lg bg-white border border-outline-subtle">
+                          <p className="text-[10px] uppercase text-on-surface-muted font-label">Students</p>
+                          <p className="font-headline text-title-md text-primary tabular-nums">{r.assignedStudentsCount}</p>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-white border border-outline-subtle">
+                          <p className="text-[10px] uppercase text-on-surface-muted font-label">Teams</p>
+                          <p className="font-headline text-title-md text-on-surface tabular-nums">{r.assignedTeams.length}</p>
+                        </div>
+                      </div>
+                      {revExt.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          <Badge tone="warning" mono>Other Dept: {revExt.length}</Badge>
+                          {Object.entries(deptCounts).map(([k, v]) => (
+                            <Badge key={k} tone="neutral" mono>{k}:{v}</Badge>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-md border border-outline-subtle">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-surface-canvas border-b border-outline-subtle">
+                    <tr>
+                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Faculty</th>
+                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Students</th>
+                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Teams</th>
+                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Schedules Published</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-outline-subtle">
+                    {reviewers.map((r) => {
+                      const pubCount = db.review_schedules.filter((s) => s.reviewer_id === r.reviewer.id && s.status === 'published').length;
+                      const revExt = students.filter((s) => s.reviewer?.id === r.reviewer.id && s.student.is_external_dept);
+                      const deptCounts: Record<string, number> = {};
+                      revExt.forEach((s) => {
+                        const code = getDeptShortCode(s.student.department);
+                        deptCounts[code] = (deptCounts[code] ?? 0) + 1;
+                      });
+                      return (
+                        <tr key={r.reviewer.id}>
+                          <td className="px-4 py-2.5">
+                            <p className="font-label text-body-sm font-bold text-on-surface">{r.reviewer.faculty_name}</p>
+                            <p className="font-mono text-[11px] text-primary">{r.reviewer.faculty_id}</p>
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono text-[12px] tabular-nums">{r.assignedStudentsCount}</span>
+                              {revExt.length > 0 && (
+                                <Badge tone="warning" mono>
+                                  Other: {revExt.length} ({Object.entries(deptCounts).map(([k, v]) => `${k}:${v}`).join(', ')})
+                                </Badge>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-[12px] tabular-nums">{r.assignedTeams.length}</td>
+                          <td className="px-4 py-2.5"><Badge tone={pubCount > 0 ? 'success' : 'neutral'}>{pubCount} / {stages.length}</Badge></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </Card>
         </div>
       )}
@@ -374,46 +423,77 @@ export function CoordinatorPortal() {
                 >
                   <FileSpreadsheet className="w-4 h-4" /> Other Depts Excel
                 </button>
+                <ViewToggle mode={stuViewMode} onChange={setStuViewMode} />
               </>
             }
           />
-          <Card className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead className="bg-surface-canvas border-b border-outline-subtle">
-                <tr>
-                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Roll Number</th>
-                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Student</th>
-                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Reviewer</th>
-                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Team Formation</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline-subtle">
-                {pagedStudents.map((s) => (
-                  <tr key={s.student.id}>
-                    <td className="px-4 py-2.5 font-mono text-[11px] text-primary whitespace-nowrap">{s.student.roll_number}</td>
-                    <td className="px-4 py-2.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="font-label text-body-sm font-bold text-on-surface">{s.student.student_name}</p>
-                        <DeptBadge dept={s.student.department} />
-                      </div>
-                      <p className="font-body text-[11px] text-on-surface-muted">{s.student.bucket || s.student.section}</p>
-                    </td>
-                    <td className="px-4 py-2.5 font-body text-[12px]">{s.reviewer ? `${s.reviewer.faculty_name} (${s.reviewer.faculty_id})` : 'Unassigned'}</td>
-                    <td className="px-4 py-2.5">
-                      {s.team ? (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge tone={s.team.is_finalized ? 'success' : 'warning'}>{s.team.is_finalized ? 'Finalized' : 'Forming'}</Badge>
-                          <span className="font-body text-[12px] text-on-surface">{s.team.team_name}</span>
-                        </div>
-                      ) : (
-                        <Badge tone="neutral">No Team</Badge>
-                      )}
-                    </td>
+          {stuViewMode === 'card' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {pagedStudents.map((s) => (
+                <Card key={s.student.id} className="p-4 flex flex-col justify-between gap-2.5">
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge tone="primary" mono>{s.student.roll_number}</Badge>
+                      <DeptBadge dept={s.student.department} />
+                    </div>
+                    <p className="font-headline text-title-md text-on-surface truncate">{s.student.student_name}</p>
+                    <p className="font-body text-[12px] text-on-surface-muted truncate">{s.student.bucket || s.student.section || '—'}</p>
+                    <p className="font-body text-[12px] text-primary">
+                      {s.reviewer ? `${s.reviewer.faculty_name} (${s.reviewer.faculty_id})` : 'Unassigned'}
+                    </p>
+                  </div>
+                  <div className="pt-2 border-t border-outline-subtle flex flex-wrap items-center justify-between gap-2">
+                    {s.team ? (
+                      <>
+                        <Badge tone={s.team.is_finalized ? 'success' : 'warning'}>{s.team.is_finalized ? 'Finalized' : 'Forming'}</Badge>
+                        <span className="font-label text-[12px] font-bold text-on-surface truncate">{s.team.team_name}</span>
+                      </>
+                    ) : (
+                      <Badge tone="neutral">No Team</Badge>
+                    )}
+                  </div>
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <Card className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-surface-canvas border-b border-outline-subtle">
+                  <tr>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Roll Number</th>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Student</th>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Reviewer</th>
+                    <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Team Formation</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </Card>
+                </thead>
+                <tbody className="divide-y divide-outline-subtle">
+                  {pagedStudents.map((s) => (
+                    <tr key={s.student.id}>
+                      <td className="px-4 py-2.5 font-mono text-[11px] text-primary whitespace-nowrap">{s.student.roll_number}</td>
+                      <td className="px-4 py-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-label text-body-sm font-bold text-on-surface">{s.student.student_name}</p>
+                          <DeptBadge dept={s.student.department} />
+                        </div>
+                        <p className="font-body text-[11px] text-on-surface-muted">{s.student.bucket || s.student.section}</p>
+                      </td>
+                      <td className="px-4 py-2.5 font-body text-[12px]">{s.reviewer ? `${s.reviewer.faculty_name} (${s.reviewer.faculty_id})` : 'Unassigned'}</td>
+                      <td className="px-4 py-2.5">
+                        {s.team ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge tone={s.team.is_finalized ? 'success' : 'warning'}>{s.team.is_finalized ? 'Finalized' : 'Forming'}</Badge>
+                            <span className="font-body text-[12px] text-on-surface">{s.team.team_name}</span>
+                          </div>
+                        ) : (
+                          <Badge tone="neutral">No Team</Badge>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          )}
           {filteredStudents.length > PAGE_SIZE && (
             <Pagination page={stuPage} totalPages={totalStudentPages} totalItems={filteredStudents.length} onPageChange={setStuPage} />
           )}
@@ -862,49 +942,83 @@ export function CoordinatorPortal() {
                   <option value="excused">Excused</option>
                 </select>
                 <input type="search" value={attSearch} onChange={(e) => setAttSearch(e.target.value)} placeholder="Search roll no, name..." className={`${INPUT_CLS} w-full sm:w-52 py-1.5`} />
+                <ViewToggle mode={attViewMode} onChange={setAttViewMode} />
               </>
             }
           />
-          <Card className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead className="bg-surface-canvas border-b border-outline-subtle">
-                <tr>
-                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Roll No</th>
-                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Student</th>
-                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Reviewer</th>
-                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Date</th>
-                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline-subtle">
-                {students
-                  .filter((s) => Boolean(s.reviewer) && (reviewerFilter === 'ALL' || s.reviewer?.id === reviewerFilter))
-                  .map((s) => ({
-                    s,
-                    att: db.attendance.find((a) => a.stage_id === activeAttStage.id && a.student_id === s.student.id) ?? null,
-                  }))
-                  .filter(({ s, att }) => {
-                    if (attStatusFilter !== 'ALL' && (att?.status ?? 'none') !== attStatusFilter) return false;
-                    const q = attSearch.trim().toLowerCase();
-                    if (!q) return true;
-                    return s.student.student_name.toLowerCase().includes(q) || s.student.roll_number.toLowerCase().includes(q);
-                  })
-                  .map(({ s, att }) => (
-                    <tr key={s.student.id}>
-                      <td className="px-4 py-2.5 font-mono text-[11px] text-primary">{s.student.roll_number}</td>
-                      <td className="px-4 py-2.5 font-label text-body-sm font-bold">{s.student.student_name}</td>
-                      <td className="px-4 py-2.5 font-body text-[12px]">{s.reviewer?.faculty_name ?? '—'}</td>
-                      <td className="px-4 py-2.5 font-mono text-[11px]">{att ? formatDate(att.review_date) : '—'}</td>
-                      <td className="px-4 py-2.5">
-                        <Badge tone={att?.status === 'present' ? 'success' : att?.status === 'absent' ? 'error' : att?.status === 'excused' ? 'warning' : 'neutral'}>
-                          {att ? att.status : 'Not Marked'}
-                        </Badge>
-                      </td>
+          {(() => {
+            const attRows = students
+              .filter((s) => Boolean(s.reviewer) && (reviewerFilter === 'ALL' || s.reviewer?.id === reviewerFilter))
+              .map((s) => ({
+                s,
+                att: db.attendance.find((a) => a.stage_id === activeAttStage.id && a.student_id === s.student.id) ?? null,
+              }))
+              .filter(({ s, att }) => {
+                if (attStatusFilter !== 'ALL' && (att?.status ?? 'none') !== attStatusFilter) return false;
+                const q = attSearch.trim().toLowerCase();
+                if (!q) return true;
+                return s.student.student_name.toLowerCase().includes(q) || s.student.roll_number.toLowerCase().includes(q);
+              });
+
+            return attViewMode === 'card' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {attRows.map(({ s, att }) => (
+                  <Card key={s.student.id} className="p-4 flex flex-col justify-between gap-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-label text-body-sm font-bold text-on-surface truncate">{s.student.student_name}</p>
+                          <DeptBadge dept={s.student.department} />
+                        </div>
+                        <p className="font-mono text-[11px] text-primary mt-0.5">{s.student.roll_number}</p>
+                      </div>
+                      <Badge tone={att?.status === 'present' ? 'success' : att?.status === 'absent' ? 'error' : att?.status === 'excused' ? 'warning' : 'neutral'}>
+                        {att ? att.status : 'Not Marked'}
+                      </Badge>
+                    </div>
+                    <div className="pt-2 border-t border-outline-subtle flex items-center justify-between text-[11px] text-on-surface-muted">
+                      <span className="truncate">{s.reviewer?.faculty_name ?? '—'}</span>
+                      <span className="font-mono shrink-0">{att ? formatDate(att.review_date) : '—'}</span>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            ) : (
+              <Card className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-surface-canvas border-b border-outline-subtle">
+                    <tr>
+                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Roll No</th>
+                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Student</th>
+                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Reviewer</th>
+                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Date</th>
+                      <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Status</th>
                     </tr>
-                  ))}
-              </tbody>
-            </table>
-          </Card>
+                  </thead>
+                  <tbody className="divide-y divide-outline-subtle">
+                    {attRows.map(({ s, att }) => (
+                      <tr key={s.student.id}>
+                        <td className="px-4 py-2.5 font-mono text-[11px] text-primary">{s.student.roll_number}</td>
+                        <td className="px-4 py-2.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-label text-body-sm font-bold">{s.student.student_name}</span>
+                            <DeptBadge dept={s.student.department} />
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 font-body text-[12px]">{s.reviewer?.faculty_name ?? '—'}</td>
+                        <td className="px-4 py-2.5 font-mono text-[11px]">{att ? formatDate(att.review_date) : '—'}</td>
+                        <td className="px-4 py-2.5">
+                          <Badge tone={att?.status === 'present' ? 'success' : att?.status === 'absent' ? 'error' : att?.status === 'excused' ? 'warning' : 'neutral'}>
+                            {att ? att.status : 'Not Marked'}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Card>
+            );
+          })()}
         </div>
       )}
 

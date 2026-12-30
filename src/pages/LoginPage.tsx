@@ -390,12 +390,17 @@ export function LoginPage({ forcePasswordChange = false }: LoginPageProps) {
       </main>
 
       {/* Bottom Footer matching reference image */}
-      <footer className="w-full max-w-4xl mx-auto flex items-center gap-4 pb-1">
-        <div className="flex-1 h-px bg-gradient-to-r from-transparent via-[#D69A16]/50 to-[#D69A16]/70" />
-        <p className="font-body text-[12px] text-primary whitespace-nowrap">
-          Rajalakshmi Engineering College | GE23627 Project Portal
+      <footer className="w-full max-w-4xl mx-auto flex flex-col items-center gap-1.5 pb-2">
+        <div className="w-full flex items-center gap-4">
+          <div className="flex-1 h-px bg-gradient-to-r from-transparent via-[#D69A16]/50 to-[#D69A16]/70" />
+          <p className="font-body text-[12px] text-primary whitespace-nowrap">
+            Rajalakshmi Engineering College | GE23627 Project Portal
+          </p>
+          <div className="flex-1 h-px bg-gradient-to-l from-transparent via-[#D69A16]/50 to-[#D69A16]/70" />
+        </div>
+        <p className="font-body text-[11px] text-on-surface-muted">
+          Powered by <span className="font-bold text-primary tracking-wide">ZENTRO NETWORKS</span>
         </p>
-        <div className="flex-1 h-px bg-gradient-to-l from-transparent via-[#D69A16]/50 to-[#D69A16]/70" />
       </footer>
     </div>
   );

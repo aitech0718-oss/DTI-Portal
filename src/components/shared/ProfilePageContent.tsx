@@ -143,17 +143,6 @@ export function ProfilePage() {
                   <p className="font-mono text-[12px] text-primary font-semibold mt-1">{idValue}</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setPhone(session.user.phone ?? '');
-                  setFullName(session.user.full_name ?? '');
-                  setEditOpen(true);
-                }}
-                className={BTN_OUTLINE}
-              >
-                <Edit3 className="w-4 h-4" /> Edit Profile
-              </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -165,13 +154,9 @@ export function ProfilePage() {
                 <p className="font-label text-[10px] uppercase tracking-wider text-on-surface-muted">Institutional Email</p>
                 <p className="font-body text-body-sm font-bold text-on-surface mt-0.5 truncate">{session.user.email}</p>
               </div>
-              <div className="p-3.5 rounded-xl bg-surface-canvas border border-outline-subtle">
+              <div className="p-3.5 rounded-xl bg-surface-canvas border border-outline-subtle sm:col-span-2">
                 <p className="font-label text-[10px] uppercase tracking-wider text-on-surface-muted">Department</p>
                 <p className="font-body text-body-sm font-bold text-on-surface mt-0.5">{session.user.department || 'Information Technology'}</p>
-              </div>
-              <div className="p-3.5 rounded-xl bg-surface-canvas border border-outline-subtle">
-                <p className="font-label text-[10px] uppercase tracking-wider text-on-surface-muted">Phone Number</p>
-                <p className="font-mono text-body-sm font-semibold text-on-surface mt-0.5">{session.user.phone || 'Not provided'}</p>
               </div>
             </div>
 

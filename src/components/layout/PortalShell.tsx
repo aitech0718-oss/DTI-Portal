@@ -171,6 +171,11 @@ export function PortalShell({
             <LogOut className="w-5 h-5 shrink-0" />
             {!isNarrow && <span>Logout</span>}
           </button>
+          {!isNarrow && (
+            <p className="text-center font-body text-[10px] text-on-surface-muted pt-1">
+              Powered by <span className="font-bold text-primary tracking-wide">ZENTRO NETWORKS</span>
+            </p>
+          )}
         </div>
       </div>
     );
@@ -315,6 +320,11 @@ export function PortalShell({
 
         <main className="flex-1 min-w-0 overflow-x-hidden p-3 sm:p-5 pb-20 lg:pb-5 flex flex-col gap-4 max-w-[1440px] w-full mx-auto">
           {children}
+          <div className="pt-2 pb-1 flex justify-end">
+            <p className="font-body text-[11px] text-on-surface-muted">
+              Powered by <span className="font-bold text-primary tracking-wide">ZENTRO NETWORKS</span>
+            </p>
+          </div>
         </main>
 
         {/* Mobile Bottom Navigation Bar (matching Images 4-11) */}
