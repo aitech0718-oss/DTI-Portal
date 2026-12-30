@@ -16,6 +16,7 @@ interface EvaluationCriteriaFormProps {
   stage: ReviewStage;
   criteriaScores: Record<string, string>;
   feedback: string;
+  hideFeedback?: boolean;
   statusBadge?: React.ReactNode;
   onCriterionChange: (criterionKey: string, value: string) => void;
   onFeedbackChange: (value: string) => void;
@@ -35,6 +36,7 @@ export function EvaluationCriteriaForm({
   stage,
   criteriaScores,
   feedback,
+  hideFeedback = false,
   statusBadge,
   onCriterionChange,
   onFeedbackChange,
@@ -170,18 +172,20 @@ export function EvaluationCriteriaForm({
         </p>
       )}
 
-      <label className="flex flex-col gap-1 mt-auto">
-        <span className="font-label text-[12px] text-on-surface-muted uppercase">
-          Individual Feedback
-        </span>
-        <textarea
-          rows={2}
-          value={feedback}
-          onChange={(e) => onFeedbackChange(e.target.value)}
-          placeholder="Criterion-specific remarks for this student..."
-          className={INPUT_CLS}
-        />
-      </label>
+      {!hideFeedback && (
+        <label className="flex flex-col gap-1 mt-auto">
+          <span className="font-label text-[12px] text-on-surface-muted uppercase">
+            Individual Feedback
+          </span>
+          <textarea
+            rows={2}
+            value={feedback}
+            onChange={(e) => onFeedbackChange(e.target.value)}
+            placeholder="Criterion-specific remarks for this student..."
+            className={INPUT_CLS}
+          />
+        </label>
+      )}
     </Card>
   );
 }

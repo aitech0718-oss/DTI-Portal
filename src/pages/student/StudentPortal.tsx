@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Bell,
   BellRing,
+  BookOpen,
   CalendarDays,
   CheckCircle2,
   CheckSquare,
@@ -14,6 +15,7 @@ import {
   FileText,
   FolderOpen,
   FolderPlus,
+  Globe,
   HelpCircle,
   LayoutGrid,
   Lock,
@@ -33,6 +35,7 @@ import {
 import { PortalShell, type NavItem } from '../../components/layout/PortalShell';
 import { CriteriaScoreBreakdown } from '../../components/shared/EvaluationCriteriaForm';
 import { TeamProjectTimeline } from '../../components/shared/TeamProjectTimeline';
+import { PaperPublicationsPage } from '../../components/shared/PaperPublicationsPage';
 import { NotificationsPage, ProfilePage, SupportTicketsPage } from '../../components/shared/SharedPages';
 import { AppBrandLoader } from '../../components/shared/AppBrandLoader';
 import {
@@ -55,6 +58,7 @@ import { formatDate, formatDateTime, getInitials } from '../../lib/exportUtils';
 import { getStageMaxMarks } from '../../lib/reviewCriteria';
 import {
   acknowledgeInstruction,
+  attachSdgToStage,
   createProject,
   createTeam,
   deleteSubmission,
@@ -72,6 +76,7 @@ import {
   updateProjectDetails,
   updateTaskStatus,
   uploadReviewPdf,
+  uploadSdgSubmission,
   verifyTeamByCode,
 } from '../../services/portalService';
 import type { InvitableStudent, NotificationItem, PendingInviteDetail, Submission, TeamPreview } from '../../types/portal';
@@ -79,8 +84,11 @@ import type { InvitableStudent, NotificationItem, PendingInviteDetail, Submissio
 const STUDENT_NAV: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', shortLabel: 'Dashboard', icon: LayoutGrid, keywords: ['home', 'overview'] },
   { id: 'team-formation', label: 'Team Formation', shortLabel: 'Team', icon: UserPlus, keywords: ['create', 'join', 'code', 'team', 'members'] },
-  { id: 'my-project', label: 'My Project', icon: FolderOpen, keywords: ['title', 'abstract', 'project id'] },
+  { id: 'my-project', label: 'My Project', icon: FolderOpen, keywords: ['title', 'abstract'] },
   { id: 'reviews', label: 'Reviews & Marks', shortLabel: 'Reviews', icon: ClipboardCheck, keywords: ['pdf', 'upload', 'stage', 'schedule'] },
+  { id: 'uploads', label: 'Review Uploads', icon: FileText, keywords: ['pdf', 'preview', 'submissions'] },
+  { id: 'sdg', label: 'SDG Upload', icon: Globe, keywords: ['sdg', 'sustainable', 'upload'] },
+  { id: 'papers', label: 'Paper Publication', icon: BookOpen, keywords: ['journal', 'conference', 'paper'] },
   { id: 'attendance', label: 'Attendance', shortLabel: 'Attendance', icon: CalendarDays, keywords: ['present', 'absent'] },
   { id: 'instructions', label: 'Instructions', icon: Megaphone, keywords: ['directive'] },
   { id: 'tasks', label: 'Tasks', icon: CheckSquare, keywords: ['deadline', 'todo'] },
@@ -154,6 +162,18 @@ export function StudentPortal() {
   const [extSem, setExtSem] = useState(6);
   const [extSec, setExtSec] = useState('');
   const [requestingExt, setRequestingExt] = useState(false);
+  const [extModalOpen, setExtModalOpen] = useState(false);
+
+  // Review Details & Upload modal state
+  const [activeReviewModalStageId, setActiveReviewModalStageId] = useState<string | null>(null);
+  const [selectedUploadSlot, setSelectedUploadSlot] = useState<string>('Review PDF');
+
+  // SDG Upload page state
+  const [sdgGoals, setSdgGoals] = useState<string[]>(['SDG 9']);
+  const [sdgTitle, setSdgTitle] = useState('');
+  const [sdgSummary, setSdgSummary] = useState('');
+  const [sdgFile, setSdgFile] = useState<File | null>(null);
+  const [uploadingSdg, setUploadingSdg] = useState(false);
 
   // Paper Publication state
   const [paperModalOpen, setPaperModalOpen] = useState(false);
@@ -795,11 +815,30 @@ export function StudentPortal() {
                       <Copy className="w-4 h-4" /> {copiedCode ? 'Copied!' : 'Copy Team ID'}
                     </button>
                   )}
-                  {myMembership?.is_leader && !myTeamData.team.is_finalized && myTeamData.members.length >= 2 && (
-                    <button type="button" onClick={() => setConfirmFinalizeOpen(true)} className={BTN_PRIMARY}>
-                      <ShieldCheck className="w-4 h-4" /> Finalize Team
-                    </button>
-                  )}
+                  {myMembership?.is_leader && !myTeamData.team.is_finalized && myTeamData.members.length >= 2 && (() => {
+                    const hasPendingExt = (db.other_dept_member_requests ?? []).some(
+                      (r) => r.team_id === myTeamData.team.id && r.status === 'pending'
+                    );
+                    const itCount = myTeamData.members.filter((m) => !m.student.is_external_dept).length;
+                    const canFinalize = itCount >= 2 && !hasPendingExt;
+                    return (
+                      <button
+                        type="button"
+                        disabled={!canFinalize}
+                        title={
+                          hasPendingExt
+                            ? 'Resolve pending other-department member request before finalizing'
+                            : itCount < 2
+                            ? 'At least 2 IT students (1 Leader + 1 Member) are mandatory'
+                            : 'Finalize Team'
+                        }
+                        onClick={() => setConfirmFinalizeOpen(true)}
+                        className={BTN_PRIMARY}
+                      >
+                        <ShieldCheck className="w-4 h-4" /> Finalize Team
+                      </button>
+                    );
+                  })()}
                   {myTeamData.team.is_finalized && !myTeamData.project && myMembership?.is_leader && (
                     <button type="button" onClick={() => setActiveView('my-project')} className={BTN_PRIMARY}>
                       <FolderPlus className="w-4 h-4" /> Create Project
@@ -980,12 +1019,13 @@ export function StudentPortal() {
               </Card>
             )}
 
-            {/* Other-Department Student Request (Optional, Max 2) */}
+            {/* Other-Department Student Request (Optional, Max 2 — Before Finalization Only) */}
             {(() => {
               const myExtRequests = (db.other_dept_member_requests ?? []).filter(
                 (r) => r.team_id === myTeamData.team.id
               );
               const approvedExtCount = myTeamData.members.filter((m) => m.student.is_external_dept).length;
+              const pendingExtCount = myExtRequests.filter((r) => r.status === 'pending').length;
               return (
                 <Card className="p-5 flex flex-col gap-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -995,11 +1035,28 @@ export function StudentPortal() {
                         Other-Department Members ({approvedExtCount} / 2 Optional)
                       </h2>
                       <p className="font-body text-[12px] text-on-surface-muted mt-0.5">
-                        2 IT students (1 Leader + 1 Member) are mandatory. You may optionally request up to 2 students from other departments (approved by your Reviewer / Admin).
+                        2 IT students (1 Leader + 1 Member) are mandatory. Request up to 2 other-department students before finalizing the team.
                       </p>
                     </div>
-                    <Badge tone="neutral">{approvedExtCount}/2 Added</Badge>
+                    <div className="flex items-center gap-2">
+                      <Badge tone="neutral">{approvedExtCount}/2 Added</Badge>
+                      {!myTeamData.team.is_finalized && myMembership?.is_leader && approvedExtCount < 2 && (
+                        <button
+                          type="button"
+                          onClick={() => setExtModalOpen(true)}
+                          className={BTN_PRIMARY}
+                        >
+                          <UserPlus className="w-4 h-4" /> Request Other-Dept Member
+                        </button>
+                      )}
+                    </div>
                   </div>
+
+                  {pendingExtCount > 0 && !myTeamData.team.is_finalized && (
+                    <div className="p-3 rounded-xl bg-warning-container/60 border border-warning/30 text-[12px] text-on-warning-container">
+                      Team finalization is paused until your reviewer approves or rejects the pending other-department member request.
+                    </div>
+                  )}
 
                   {myExtRequests.length > 0 && (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -1025,55 +1082,6 @@ export function StudentPortal() {
                         </div>
                       ))}
                     </div>
-                  )}
-
-                  {myMembership?.is_leader && approvedExtCount < 2 && (
-                    <form
-                      onSubmit={async (e) => {
-                        e.preventDefault();
-                        setRequestingExt(true);
-                        try {
-                          await requestOtherDeptMember({
-                            teamId: myTeamData.team.id,
-                            studentName: extName,
-                            rollNumber: extRoll,
-                            department: extDept,
-                            email: extEmail,
-                            phone: extPhone,
-                            semester: extSem,
-                            section: extSec,
-                          });
-                          setExtName('');
-                          setExtRoll('');
-                          setExtDept('');
-                          setExtEmail('');
-                          setExtPhone('');
-                          setExtSec('');
-                          await refresh();
-                          notify('Other-department student request sent to your reviewer!', 'success');
-                        } catch (err) {
-                          notify(err instanceof Error ? err.message : 'Request failed.', 'error');
-                        } finally {
-                          setRequestingExt(false);
-                        }
-                      }}
-                      className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2 border-t border-outline-subtle"
-                    >
-                      <input required value={extName} onChange={(e) => setExtName(e.target.value)} placeholder="Student Full Name *" className={INPUT_CLS} />
-                      <input required value={extRoll} onChange={(e) => setExtRoll(e.target.value)} placeholder="Roll Number *" className={INPUT_CLS} />
-                      <input required value={extDept} onChange={(e) => setExtDept(e.target.value)} placeholder="Department (e.g., CSE, ECE, AIDS) *" className={INPUT_CLS} />
-                      <input type="email" required value={extEmail} onChange={(e) => setExtEmail(e.target.value)} placeholder="Institutional Email *" className={INPUT_CLS} />
-                      <input required value={extPhone} onChange={(e) => setExtPhone(e.target.value)} placeholder="Mobile Number *" className={INPUT_CLS} />
-                      <div className="flex gap-2">
-                        <input type="number" min={1} max={8} value={extSem} onChange={(e) => setExtSem(Number(e.target.value))} placeholder="Sem" className={`${INPUT_CLS} w-20`} />
-                        <input value={extSec} onChange={(e) => setExtSec(e.target.value)} placeholder="Section" className={INPUT_CLS} />
-                      </div>
-                      <div className="sm:col-span-2 lg:col-span-3 flex justify-end">
-                        <button type="submit" disabled={requestingExt} className={BTN_PRIMARY}>
-                          <UserPlus className="w-4 h-4" /> {requestingExt ? 'Sending Request...' : 'Request Other-Dept Student to Reviewer'}
-                        </button>
-                      </div>
-                    </form>
                   )}
                 </Card>
               );
@@ -1595,109 +1603,91 @@ export function StudentPortal() {
             />
           ) : reviewsViewMode === 'card' ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {publishedStageRows.map(({ stage, schedule, evaluation, myMark, submissions }) => (
-                <Card key={stage.id} className="p-4 sm:p-5 flex flex-col gap-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h2 className="font-headline text-headline-md text-on-surface">{stage.name} — {stage.subtitle}</h2>
-                      <p className="font-body text-[12px] text-on-surface-muted mt-0.5">
-                        {schedule ? `${formatDate(schedule.scheduled_date)} • ${schedule.start_time} – ${schedule.end_time} • ${schedule.venue}` : 'Schedule not published yet'}
-                      </p>
-                    </div>
-                    <Badge tone={myMark ? 'success' : evaluation?.status === 'draft' ? 'warning' : 'primary'}>
-                      {myMark ? 'Marks Published' : evaluation?.status === 'draft' ? 'Marks Entered (Not Published)' : 'Published'}
-                    </Badge>
-                  </div>
-                  {myMark ? (
-                    <CriteriaScoreBreakdown stage={stage} criteriaScores={myMark.criteria_scores} total={Number(myMark.marks_obtained)} maxMarks={Number(myMark.max_marks)} />
-                  ) : (
-                    <div className="flex items-center justify-between gap-3 p-3 rounded-md bg-surface-canvas border border-outline-subtle">
-                      <span className="text-body-sm text-on-surface-muted min-w-0">
-                        {evaluation?.status === 'draft' ? 'Marks entered by reviewer (awaiting publish)' : 'Maximum Marks'}
-                      </span>
-                      <span className="font-mono text-mono-md shrink-0 whitespace-nowrap">— / {getStageMaxMarks(stage)}</span>
-                    </div>
-                  )}
-                  {myMark?.feedback && <p className="text-body-sm text-on-surface-muted"><strong className="text-on-surface">Feedback:</strong> {myMark.feedback}</p>}
-
-                  {myTeamData && (!myTeamData.team.is_finalized || !myTeamData.project || myTeamData.project.verification_status !== 'verified') && (
-                    <div className="pt-3 border-t border-outline-subtle flex items-center justify-between gap-2">
-                      <span className="font-body text-[12px] text-on-warning-container">
-                        {!myTeamData.team.is_finalized
-                          ? 'Finalize your team & create your project to unlock PDF uploads.'
-                          : !myTeamData.project
-                          ? 'Create your project and wait for reviewer confirmation to unlock PDF uploads.'
-                          : 'Waiting for your reviewer to verify & confirm your project.'}
-                      </span>
-                      <Badge tone="warning">Upload Locked</Badge>
-                    </div>
-                  )}
-
-                  {myTeamData && myTeamData.team.is_finalized && myTeamData.project?.verification_status === 'verified' && (stage.required_files ?? ['Review PDF']).map((docLabel) => {
-                    const existing = submissions.find((s) => s.document_label === docLabel) ?? (docLabel === 'Review PDF' ? submissions[0] : undefined);
-                    const upKey = `${stage.id}:${docLabel}`;
-                    return (
-                      <div key={docLabel} className="pt-3 border-t border-outline-subtle flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="font-label text-[11px] uppercase tracking-wide text-on-surface-muted">{docLabel}</span>
-                          {existing && (
-                            <p className="font-mono text-[12px] text-primary font-medium truncate mt-0.5">{existing.file_name}</p>
-                          )}
+              {publishedStageRows.map(({ stage, schedule, evaluation, myMark, submissions }) => {
+                const slots = stage.required_files ?? ['Review PDF'];
+                const allVerified = submissions.length > 0 && slots.every((lbl) => {
+                  const sub = submissions.find((s) => s.document_label === lbl) ?? (lbl === 'Review PDF' ? submissions[0] : undefined);
+                  return sub?.status === 'verified';
+                });
+                const latestVerifiedSub = submissions.find((s) => s.status === 'verified' && s.verified_at);
+                return (
+                  <Card key={stage.id} className="p-4 sm:p-5 flex flex-col justify-between gap-3.5">
+                    <div className="flex flex-col gap-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-col gap-1.5 min-w-0">
+                          <Badge tone="primary" className="self-start">{stage.name}</Badge>
+                          <h2 className="font-headline text-title-md text-on-surface">{stage.name} — {stage.subtitle}</h2>
+                          <p className="font-body text-[12px] text-on-surface-muted flex items-center gap-1.5">
+                            <CalendarDays className="w-3.5 h-3.5 text-primary shrink-0" />
+                            <span>
+                              {schedule
+                                ? `${formatDate(schedule.scheduled_date)} • ${schedule.venue}`
+                                : 'Schedule not published yet'}
+                            </span>
+                          </p>
                         </div>
-                        <div className="w-full flex flex-wrap items-center justify-start sm:justify-end gap-2">
-                          {existing ? (
-                            <>
-                              <Badge tone={existing.status === 'verified' ? 'success' : existing.status === 'resubmission_requested' ? 'error' : 'warning'}>
-                                {existing.status === 'pending_verification' ? 'Pending Verification' : existing.status.replace(/_/g, ' ')}
-                              </Badge>
-                              {existing.status !== 'verified' && (
-                                <>
-                                  <label className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-container text-primary font-label text-[11px] cursor-pointer hover:bg-primary hover:text-on-primary transition-colors">
-                                    <RefreshCw className="w-3.5 h-3.5" /> Replace / Change
-                                    <input
-                                      type="file"
-                                      accept="application/pdf"
-                                      className="hidden"
-                                      onChange={(e) => {
-                                        const file = e.target.files?.[0];
-                                        if (file) {
-                                          setPendingReplace({ existing, stageId: stage.id, stageNumber: stage.stage_number, docLabel, file });
-                                        }
-                                        e.target.value = '';
-                                      }}
-                                    />
-                                  </label>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPendingDelete(existing)}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-error-container text-error font-label text-[11px] hover:bg-error hover:text-on-error transition-colors"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" /> Delete
-                                  </button>
-                                </>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => void openPdfPreview(existing.file_path, existing.file_name)}
-                                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface border border-outline text-primary font-label text-[11px] hover:bg-primary-container transition-colors"
-                              >
-                                <Eye className="w-3.5 h-3.5" /> Preview
-                              </button>
-                            </>
-                          ) : (
-                            <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-primary text-on-primary font-label text-[11px] cursor-pointer hover:bg-on-primary-container transition-colors shrink-0">
-                              {uploadingKey === upKey && <AppBrandLoader variant="upload" overlay />}
-                              <CloudUpload className="w-3.5 h-3.5" />
-                              {uploadingKey === upKey ? 'Uploading...' : 'Upload PDF'}
-                              <input type="file" accept="application/pdf" className="hidden" disabled={uploadingKey === upKey} onChange={(e) => { void handlePdfUpload(stage.id, stage.stage_number, docLabel, e.target.files?.[0]); e.target.value = ''; }} />
-                            </label>
-                          )}
-                        </div>
+                        <Badge tone={allVerified || myMark ? 'success' : 'warning'}>
+                          {allVerified || myMark ? 'Completed' : 'Pending'}
+                        </Badge>
                       </div>
-                    );
-                  })}
-                </Card>
-              ))}
+
+                      <div className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-wrap items-center gap-2">
+                        {slots.map((lbl) => {
+                          const existing = submissions.find((s) => s.document_label === lbl) ?? (lbl === 'Review PDF' ? submissions[0] : undefined);
+                          return (
+                            <span
+                              key={lbl}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-label border ${
+                                existing?.status === 'verified'
+                                  ? 'bg-success-container text-on-success-container border-success/20'
+                                  : existing
+                                  ? 'bg-primary-container text-primary border-primary/20'
+                                  : 'bg-warning-container/70 text-on-warning-container border-warning/25'
+                              }`}
+                            >
+                              <FileText className="w-3 h-3" />
+                              {lbl}: {existing ? (existing.status === 'verified' ? 'Verified' : 'Uploaded') : 'Missing'}
+                            </span>
+                          );
+                        })}
+                      </div>
+
+                      <div className={`p-3 rounded-xl border ${allVerified ? 'bg-success-container/40 border-success/25' : 'bg-surface-canvas border-outline-subtle'}`}>
+                        <p className="font-label text-[10px] uppercase tracking-wider text-on-surface-muted">Reviewer Verification</p>
+                        <p className={`font-label text-body-sm font-bold mt-0.5 ${allVerified ? 'text-success' : 'text-on-warning-container'}`}>
+                          {allVerified
+                            ? `Verified • ${formatDate(latestVerifiedSub?.verified_at)}`
+                            : evaluation?.status === 'draft'
+                            ? 'Marks Entered (Awaiting Publish)'
+                            : myMark
+                            ? `Marks Published (${myMark.marks_obtained} / ${myMark.max_marks})`
+                            : 'Pending'}
+                        </p>
+                      </div>
+
+                      {myMark && (
+                        <CriteriaScoreBreakdown stage={stage} criteriaScores={myMark.criteria_scores} total={Number(myMark.marks_obtained)} maxMarks={Number(myMark.max_marks)} />
+                      )}
+                    </div>
+
+                    <div className="pt-2.5 border-t border-outline-subtle flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] text-on-surface-muted">
+                        {myMark ? `Score: ${myMark.marks_obtained} / ${myMark.max_marks}` : `Max: ${getStageMaxMarks(stage)}`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedUploadSlot(slots[0] ?? 'Review PDF');
+                          setActiveReviewModalStageId(stage.id);
+                        }}
+                        className="inline-flex items-center gap-1 font-label text-label-sm text-primary hover:underline"
+                      >
+                        Open Details &amp; Upload <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </Card>
+                );
+              })}
             </div>
           ) : (
             <Card className="overflow-x-auto">
@@ -1907,9 +1897,495 @@ export function StudentPortal() {
         </div>
       )}
 
+      {/* ==================== REVIEW UPLOADS (Preview All Review PDFs) ==================== */}
+      {activeView === 'uploads' && (
+        <div className="flex flex-col gap-4">
+          <SectionHeader
+            eyebrow="Submitted Documents"
+            title="Review Uploads"
+            subtitle="View and preview all PDFs uploaded across each published review."
+          />
+          {!myTeamData ? (
+            <EmptyState icon={<FileText className="w-5 h-5" />} title="No Team Yet" description="Create or join a team to see uploaded review files." />
+          ) : (() => {
+            const teamSubs = db.submissions.filter((s) => s.team_id === myTeamData.team.id);
+            if (teamSubs.length === 0) {
+              return (
+                <EmptyState
+                  icon={<FileText className="w-5 h-5" />}
+                  title="No Review PDFs Uploaded Yet"
+                  description="Upload your review documents from Reviews & Marks."
+                  action={<button type="button" onClick={() => setActiveView('reviews')} className={BTN_PRIMARY}>Go to Reviews &amp; Marks</button>}
+                />
+              );
+            }
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {stages.map((stg) => {
+                  const stgSubs = teamSubs.filter((s) => s.stage_id === stg.id);
+                  if (stgSubs.length === 0) return null;
+                  return (
+                    <Card key={stg.id} className="p-4 sm:p-5 flex flex-col gap-3">
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-outline-subtle">
+                        <div>
+                          <Badge tone="primary">{stg.name}</Badge>
+                          <h2 className="font-headline text-title-md text-on-surface mt-1">{stg.subtitle}</h2>
+                        </div>
+                        <Badge tone="neutral">{stgSubs.length} File(s)</Badge>
+                      </div>
+                      <div className="flex flex-col gap-2.5">
+                        {stgSubs.map((sub) => (
+                          <div key={sub.id} className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="font-label text-[11px] uppercase text-on-surface-muted">{sub.document_label}</p>
+                              <p className="font-mono text-[12px] text-primary font-semibold truncate">{sub.file_name}</p>
+                              <p className="font-body text-[11px] text-on-surface-muted">{formatDateTime(sub.uploaded_at)}</p>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <Badge tone={sub.status === 'verified' ? 'success' : sub.status === 'resubmission_requested' ? 'error' : 'warning'}>
+                                {sub.status === 'pending_verification' ? 'Pending' : sub.status.replace(/_/g, ' ')}
+                              </Badge>
+                              <button type="button" onClick={() => void openPdfPreview(sub.file_path, sub.file_name)} className={BTN_OUTLINE}>
+                                <Eye className="w-3.5 h-3.5" /> Preview
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* ==================== SDG UPLOAD (Separate Sidebar Page) ==================== */}
+      {activeView === 'sdg' && (
+        <div className="flex flex-col gap-4">
+          <SectionHeader
+            eyebrow="UN Sustainable Development Goals"
+            title="SDG Submission Upload"
+            subtitle="Upload your SDG alignment PDF separately, then attach it inside any review details pop-up."
+          />
+          {!myTeamData ? (
+            <EmptyState icon={<Globe className="w-5 h-5" />} title="Form a Team First" description="Create or join a team before uploading your SDG submission." />
+          ) : (() => {
+            const mySdgs = (db.sdg_submissions ?? []).filter((s) => s.team_id === myTeamData.team.id);
+            const SDG_LIST = Array.from({ length: 17 }, (_, i) => `SDG ${i + 1}`);
+            return (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <Card className="lg:col-span-6 p-5 flex flex-col gap-3.5">
+                  <h2 className="font-headline text-title-md text-on-surface">Upload SDG Alignment PDF</h2>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!sdgFile) {
+                        notify('Please select an SDG PDF file.', 'error');
+                        return;
+                      }
+                      if (sdgGoals.length === 0) {
+                        notify('Select at least one SDG goal.', 'error');
+                        return;
+                      }
+                      setUploadingSdg(true);
+                      try {
+                        await uploadSdgSubmission(session, myTeamData.team.id, {
+                          sdgGoals,
+                          title: sdgTitle,
+                          summary: sdgSummary,
+                          file: sdgFile,
+                        });
+                        setSdgTitle('');
+                        setSdgSummary('');
+                        setSdgFile(null);
+                        await refresh();
+                        notify('SDG submission uploaded! You can now attach it inside Reviews & Marks.', 'success');
+                      } catch (err) {
+                        notify(err instanceof Error ? err.message : 'SDG upload failed.', 'error');
+                      } finally {
+                        setUploadingSdg(false);
+                      }
+                    }}
+                    className="flex flex-col gap-3"
+                  >
+                    <div>
+                      <p className="font-label text-[11px] uppercase text-on-surface-muted mb-1.5">Select SDG Goals *</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {SDG_LIST.map((g) => {
+                          const active = sdgGoals.includes(g);
+                          return (
+                            <button
+                              key={g}
+                              type="button"
+                              onClick={() =>
+                                setSdgGoals((prev) => (active ? prev.filter((x) => x !== g) : [...prev, g]))
+                              }
+                              className={`px-2.5 py-1 rounded-full font-label text-[11px] border ${
+                                active
+                                  ? 'bg-primary text-on-primary border-primary'
+                                  : 'bg-surface-canvas text-on-surface border-outline-subtle'
+                              }`}
+                            >
+                              {g}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <input required value={sdgTitle} onChange={(e) => setSdgTitle(e.target.value)} placeholder="SDG Submission Title *" className={INPUT_CLS} />
+                    <textarea rows={3} required value={sdgSummary} onChange={(e) => setSdgSummary(e.target.value)} placeholder="How your project addresses these SDG goals *" className={INPUT_CLS} />
+                    <input type="file" accept="application/pdf" required onChange={(e) => setSdgFile(e.target.files?.[0] ?? null)} className={INPUT_CLS} />
+                    <button type="submit" disabled={uploadingSdg} className={`${BTN_PRIMARY} self-start`}>
+                      <CloudUpload className="w-4 h-4" /> {uploadingSdg ? 'Uploading...' : 'Upload SDG PDF'}
+                    </button>
+                  </form>
+                </Card>
+
+                <Card className="lg:col-span-6 p-5 flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-headline text-title-md text-on-surface">Uploaded SDG Submissions ({mySdgs.length})</h2>
+                  </div>
+                  {mySdgs.length === 0 ? (
+                    <p className="font-body text-body-sm text-on-surface-muted">No SDG submission uploaded yet.</p>
+                  ) : (
+                    <div className="flex flex-col gap-2.5">
+                      {mySdgs.map((sdg) => (
+                        <div key={sdg.id} className="p-3.5 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap gap-1">
+                              {sdg.sdg_goals.map((g) => (
+                                <Badge key={g} tone="primary">{g}</Badge>
+                              ))}
+                            </div>
+                            <button type="button" onClick={() => void openPdfPreview(sdg.file_path, sdg.file_name)} className={BTN_OUTLINE}>
+                              <Eye className="w-3.5 h-3.5" /> Preview
+                            </button>
+                          </div>
+                          <p className="font-headline text-title-md text-on-surface">{sdg.title}</p>
+                          <p className="font-body text-[12px] text-on-surface-muted">{sdg.summary}</p>
+                          <p className="font-mono text-[11px] text-primary truncate">{sdg.file_name}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </Card>
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* ==================== PAPER PUBLICATION ==================== */}
+      {activeView === 'papers' && <PaperPublicationsPage role="student" />}
+
       {activeView === 'notifications' && <NotificationsPage heading="Student Notifications" onNavigateNotification={handleNotificationNavigate} />}
       {activeView === 'profile' && <ProfilePage />}
       {activeView === 'support' && <SupportTicketsPage initialTicketId={focusedTicketId} />}
+
+      {/* Other-Dept Member Request Pop-up Modal */}
+      <Modal
+        open={extModalOpen}
+        onClose={() => setExtModalOpen(false)}
+        title="Request Other-Department Student"
+        subtitle="Add up to 2 students from other departments before finalizing your team. Your reviewer must approve."
+      >
+        {myTeamData && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setRequestingExt(true);
+              try {
+                await requestOtherDeptMember({
+                  teamId: myTeamData.team.id,
+                  studentName: extName,
+                  rollNumber: extRoll,
+                  department: extDept,
+                  email: extEmail,
+                  phone: extPhone,
+                  semester: extSem,
+                  section: extSec,
+                });
+                setExtName('');
+                setExtRoll('');
+                setExtDept('');
+                setExtEmail('');
+                setExtPhone('');
+                setExtSec('');
+                setExtModalOpen(false);
+                await refresh();
+                notify('Other-department student request sent to your reviewer!', 'success');
+              } catch (err) {
+                notify(err instanceof Error ? err.message : 'Request failed.', 'error');
+              } finally {
+                setRequestingExt(false);
+              }
+            }}
+            className="flex flex-col gap-3"
+          >
+            <input required value={extName} onChange={(e) => setExtName(e.target.value)} placeholder="Student Full Name *" className={INPUT_CLS} />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input required value={extRoll} onChange={(e) => setExtRoll(e.target.value)} placeholder="Roll Number *" className={INPUT_CLS} />
+              <input required value={extDept} onChange={(e) => setExtDept(e.target.value)} placeholder="Department (e.g., CSE, ECE) *" className={INPUT_CLS} />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input type="email" required value={extEmail} onChange={(e) => setExtEmail(e.target.value)} placeholder="Institutional Email *" className={INPUT_CLS} />
+              <input required value={extPhone} onChange={(e) => setExtPhone(e.target.value)} placeholder="Mobile Number *" className={INPUT_CLS} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <input type="number" min={1} max={8} value={extSem} onChange={(e) => setExtSem(Number(e.target.value))} placeholder="Semester" className={INPUT_CLS} />
+              <input value={extSec} onChange={(e) => setExtSec(e.target.value)} placeholder="Section (optional)" className={INPUT_CLS} />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setExtModalOpen(false)} className={BTN_OUTLINE}>Cancel</button>
+              <button type="submit" disabled={requestingExt} className={BTN_PRIMARY}>
+                <UserPlus className="w-4 h-4" /> {requestingExt ? 'Sending...' : 'Send Request to Reviewer'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Review Details & Upload Pop-Up Modal (matches 3rd pasted image) */}
+      {(() => {
+        const modalRow = activeReviewModalStageId
+          ? publishedStageRows.find((r) => r.stage.id === activeReviewModalStageId) ?? null
+          : null;
+        if (!modalRow) return null;
+        const { stage, schedule, evaluation, myMark, submissions } = modalRow;
+        const slots = stage.required_files ?? ['Review PDF'];
+        const allVerified = submissions.length > 0 && slots.every((lbl) => {
+          const sub = submissions.find((s) => s.document_label === lbl) ?? (lbl === 'Review PDF' ? submissions[0] : undefined);
+          return sub?.status === 'verified';
+        });
+        const latestVerifiedSub = submissions.find((s) => s.status === 'verified' && s.verified_at);
+        const canUpload = Boolean(myTeamData && myTeamData.team.is_finalized && myTeamData.project?.verification_status === 'verified');
+        const mySdgs = myTeamData ? (db.sdg_submissions ?? []).filter((s) => s.team_id === myTeamData.team.id) : [];
+        const attachedSdg = mySdgs.find((s) => (s.attached_stage_ids ?? []).includes(stage.id));
+        const activeTemplateId = stage.file_templates?.[selectedUploadSlot];
+        const activeTemplate = activeTemplateId ? (db.review_templates ?? []).find((t) => t.id === activeTemplateId) : undefined;
+        const activeSub = submissions.find((s) => s.document_label === selectedUploadSlot) ?? (selectedUploadSlot === 'Review PDF' ? submissions[0] : undefined);
+        const upKey = `${stage.id}:${selectedUploadSlot}`;
+
+        return (
+          <Modal
+            open={Boolean(modalRow)}
+            onClose={() => setActiveReviewModalStageId(null)}
+            title={`Stage ${stage.stage_number} — ${stage.name} — ${stage.subtitle}`}
+            subtitle={schedule ? `Scheduled: ${formatDate(schedule.scheduled_date)} • ${schedule.venue}` : 'Schedule not published yet'}
+            maxWidth="max-w-2xl"
+          >
+            <div className="flex flex-col gap-4">
+              {/* Reviewer Verification Box */}
+              <div className={`p-3.5 rounded-xl border ${allVerified ? 'bg-success-container/40 border-success/25' : 'bg-surface-canvas border-outline-subtle'}`}>
+                <p className="font-label text-[11px] uppercase text-on-surface-muted">Reviewer Verification</p>
+                <p className={`font-label text-body-sm font-bold mt-0.5 ${allVerified ? 'text-success' : 'text-primary'}`}>
+                  {allVerified
+                    ? `Completed Verification • ${formatDateTime(latestVerifiedSub?.verified_at)}`
+                    : myMark
+                    ? `Marks Published (${myMark.marks_obtained} / ${myMark.max_marks})`
+                    : evaluation?.status === 'draft'
+                    ? 'Marks Entered (Awaiting Publish)'
+                    : 'Pending Verification'}
+                </p>
+              </div>
+
+              {/* Attached SDG Submission */}
+              <div className="p-3.5 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-2">
+                <div className="flex items-center gap-1.5 font-label text-body-sm font-bold text-primary">
+                  <Globe className="w-4 h-4" /> Attached SDG Submission
+                </div>
+                {attachedSdg ? (
+                  <div className="p-3 rounded-lg bg-success-container/40 border border-success/25 flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-label text-body-sm font-bold text-on-surface">{attachedSdg.title}</p>
+                      <p className="font-mono text-[11px] text-primary truncate">{attachedSdg.file_name}</p>
+                    </div>
+                    <button type="button" onClick={() => void openPdfPreview(attachedSdg.file_path, attachedSdg.file_name)} className={BTN_OUTLINE}>
+                      <Eye className="w-3.5 h-3.5" /> Preview SDG
+                    </button>
+                  </div>
+                ) : mySdgs.length === 0 ? (
+                  <div className="p-3 rounded-lg bg-warning-container/60 border border-warning/25 flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-body text-[12px] text-on-warning-container">
+                      Upload your SDG submission separately first, then attach it here.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveReviewModalStageId(null);
+                        setActiveView('sdg');
+                      }}
+                      className={BTN_PRIMARY}
+                    >
+                      Go to SDG Upload
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      defaultValue=""
+                      onChange={async (e) => {
+                        const sdgId = e.target.value;
+                        if (!sdgId) return;
+                        const sdg = mySdgs.find((x) => x.id === sdgId);
+                        if (!sdg) return;
+                        try {
+                          await attachSdgToStage(sdg.id, stage.id, sdg.attached_stage_ids ?? []);
+                          await refresh();
+                          notify('SDG submission attached to this review!', 'success');
+                        } catch (err) {
+                          notify(err instanceof Error ? err.message : 'Unable to attach SDG.', 'error');
+                        }
+                      }}
+                      className={INPUT_CLS}
+                    >
+                      <option value="">Select an uploaded SDG submission to attach...</option>
+                      {mySdgs.map((s) => (
+                        <option key={s.id} value={s.id}>{s.title} ({s.sdg_goals.join(', ')})</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* Required Upload Slots */}
+              <div className="p-3.5 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-label text-[11px] uppercase tracking-wider text-primary">Required Upload Slots</span>
+                  <span className="font-body text-[11px] text-on-surface-muted">Click a slot to upload or view</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {slots.map((lbl) => {
+                    const existing = submissions.find((s) => s.document_label === lbl) ?? (lbl === 'Review PDF' ? submissions[0] : undefined);
+                    const isSelected = selectedUploadSlot === lbl;
+                    const tmplId = stage.file_templates?.[lbl];
+                    const tmpl = tmplId ? (db.review_templates ?? []).find((t) => t.id === tmplId) : undefined;
+                    return (
+                      <div
+                        key={lbl}
+                        onClick={() => setSelectedUploadSlot(lbl)}
+                        className={`p-3 rounded-xl border cursor-pointer transition-colors flex flex-col gap-1.5 ${
+                          isSelected ? 'bg-white border-primary ring-2 ring-primary/15' : 'bg-white border-outline-subtle'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-label text-body-sm font-bold text-on-surface">{lbl}</span>
+                          <Badge tone={existing?.status === 'verified' ? 'success' : existing ? 'primary' : 'warning'}>
+                            {existing ? (existing.status === 'verified' ? 'Verified' : 'Uploaded') : 'Missing'}
+                          </Badge>
+                        </div>
+                        <p className="font-body text-[11px] text-on-surface-muted truncate">
+                          {existing ? existing.file_name : 'Missing — click to upload'}
+                        </p>
+                        {tmpl && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void openPdfPreview(tmpl.file_path, tmpl.file_name);
+                            }}
+                            className="self-start inline-flex items-center gap-1 font-label text-[11px] text-primary hover:underline"
+                          >
+                            <Eye className="w-3 h-3" /> View Template: {tmpl.title}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Upload / Manage Selected Slot */}
+              {!canUpload ? (
+                <div className="p-3 rounded-xl bg-warning-container/60 border border-warning/25 text-[12px] text-on-warning-container">
+                  {!myTeamData?.team.is_finalized
+                    ? 'Finalize your team & create your project to unlock PDF uploads.'
+                    : !myTeamData?.project
+                    ? 'Create your project and wait for reviewer confirmation to unlock PDF uploads.'
+                    : 'Waiting for your reviewer to verify & confirm your project.'}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-label text-body-sm font-bold text-on-surface">
+                      Upload {selectedUploadSlot} PDF (Max 15 MB)
+                    </span>
+                    {activeTemplate && (
+                      <button
+                        type="button"
+                        onClick={() => void openPdfPreview(activeTemplate.file_path, activeTemplate.file_name)}
+                        className={BTN_OUTLINE}
+                      >
+                        <Eye className="w-3.5 h-3.5" /> View Template
+                      </button>
+                    )}
+                  </div>
+
+                  {activeSub ? (
+                    <div className="p-3.5 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-mono text-[12px] text-primary font-semibold truncate">{activeSub.file_name}</p>
+                        <p className="font-body text-[11px] text-on-surface-muted">{formatDateTime(activeSub.uploaded_at)}</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {activeSub.status !== 'verified' && (
+                          <>
+                            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary-container text-primary font-label text-[11px] cursor-pointer">
+                              <RefreshCw className="w-3.5 h-3.5" /> Replace
+                              <input
+                                type="file"
+                                accept="application/pdf"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) setPendingReplace({ existing: activeSub, stageId: stage.id, stageNumber: stage.stage_number, docLabel: selectedUploadSlot, file: f });
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
+                            <button type="button" onClick={() => setPendingDelete(activeSub)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-error-container text-error font-label text-[11px]">
+                              <Trash2 className="w-3.5 h-3.5" /> Delete
+                            </button>
+                          </>
+                        )}
+                        <button type="button" onClick={() => void openPdfPreview(activeSub.file_path, activeSub.file_name)} className={BTN_OUTLINE}>
+                          <Eye className="w-3.5 h-3.5" /> Preview
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <label className="p-4 rounded-xl border-2 border-dashed border-outline bg-surface-canvas flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:border-primary transition-colors">
+                      {uploadingKey === upKey && <AppBrandLoader variant="upload" overlay />}
+                      <div className="flex items-center gap-3">
+                        <span className="w-10 h-10 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
+                          <CloudUpload className="w-5 h-5" />
+                        </span>
+                        <div>
+                          <p className="font-label text-body-sm font-bold text-on-surface">Choose file to upload</p>
+                          <p className="font-body text-[11px] text-on-surface-muted">application/pdf, .pdf • Max 15 MB</p>
+                        </div>
+                      </div>
+                      <span className={BTN_PRIMARY}>{uploadingKey === upKey ? 'Uploading...' : 'Browse & Upload PDF'}</span>
+                      <input
+                        type="file"
+                        accept="application/pdf"
+                        className="hidden"
+                        disabled={uploadingKey === upKey}
+                        onChange={(e) => {
+                          void handlePdfUpload(stage.id, stage.stage_number, selectedUploadSlot, e.target.files?.[0]);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
+          </Modal>
+        );
+      })()}
 
       <Modal
         open={editProjectOpen}

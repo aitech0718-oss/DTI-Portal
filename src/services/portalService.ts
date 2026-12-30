@@ -236,6 +236,8 @@ export async function fetchPortalDatabase(): Promise<PortalDatabase> {
     'maintenance_allowed_users',
     'other_dept_member_requests',
     'paper_publications',
+    'review_templates',
+    'sdg_submissions',
   ];
 
   // Auto-restore expired maintenance windows at DB level before reading
@@ -540,12 +542,186 @@ export async function reviewProjectRequest(
 // ============================================================================
 export async function updateStageRequiredFiles(
   stageId: string,
-  requiredFiles: string[]
+  requiredFiles: string[],
+  fileTemplates?: Record<string, string>
 ): Promise<void> {
   const { error } = await supabase.rpc('update_stage_required_files', {
     p_stage_id: stageId,
     p_required_files: requiredFiles,
   });
+  if (error) throw new Error(error.message);
+  if (fileTemplates) {
+    const { error: tmplErr } = await supabase
+      .from('review_stages')
+      .update({ file_templates: fileTemplates })
+      .eq('id', stageId);
+    if (tmplErr) throw new Error(tmplErr.message);
+  }
+}
+
+export async function createReviewStage(payload: {
+  stage_number: number;
+  name: string;
+  subtitle: string;
+  max_marks: number;
+  default_deadline: string | null;
+  description?: string;
+}): Promise<void> {
+  const { data: stage, error } = await supabase
+    .from('review_stages')
+    .insert({
+      stage_number: payload.stage_number,
+      name: payload.name.trim(),
+      subtitle: payload.subtitle.trim(),
+      max_marks: payload.max_marks,
+      default_deadline: payload.default_deadline || null,
+      description: payload.description?.trim() ?? '',
+      required_files: ['Review PDF'],
+      is_active: true,
+    })
+    .select('*')
+    .single();
+  if (error) throw new Error(error.message);
+
+  if (stage) {
+    await supabase.from('evaluation_criteria').insert({
+      stage_id: stage.id,
+      criterion_key: 'overall_assessment',
+      label: 'Overall Assessment',
+      max_marks: payload.max_marks,
+      display_order: 1,
+    });
+  }
+}
+
+export async function deleteReviewStage(stageId: string): Promise<void> {
+  const { error } = await supabase.from('review_stages').delete().eq('id', stageId);
+  if (error) throw new Error(error.message);
+}
+
+export async function saveCommonScheduleForAllReviewers(
+  actor: AuthSession,
+  db: PortalDatabase,
+  payload: {
+    stageId: string;
+    scheduledDate: string;
+    startTime: string;
+    endTime: string;
+    venue: string;
+    instructions: string;
+    publish: boolean;
+  }
+): Promise<{ reviewerCount: number; notifiedStudents: number }> {
+  let totalNotified = 0;
+  for (const rev of db.reviewers) {
+    const res = await saveCommonReviewSchedule(actor, db, {
+      reviewerId: rev.id,
+      stageId: payload.stageId,
+      scheduledDate: payload.scheduledDate,
+      startTime: payload.startTime,
+      endTime: payload.endTime,
+      venue: payload.venue,
+      instructions: payload.instructions,
+      publish: payload.publish,
+    });
+    totalNotified += res.notifiedStudents;
+  }
+  return { reviewerCount: db.reviewers.length, notifiedStudents: totalNotified };
+}
+
+export async function uploadReviewTemplate(
+  actor: AuthSession,
+  payload: {
+    stageId?: string | null;
+    documentLabel: string;
+    title: string;
+    description?: string;
+    file: File;
+  }
+): Promise<void> {
+  if (payload.file.type !== 'application/pdf' && !payload.file.name.toLowerCase().endsWith('.pdf')) {
+    throw new Error('Only PDF template files are permitted.');
+  }
+  if (payload.file.size > 15 * 1024 * 1024) {
+    throw new Error('Template PDF size must not exceed 15 MB.');
+  }
+  const cleanName = payload.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const filePath = `templates/${Date.now()}_${cleanName}`;
+  const { error: upErr } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .upload(filePath, payload.file, { contentType: 'application/pdf', upsert: false });
+  if (upErr) throw new Error(upErr.message);
+
+  const { error: insErr } = await supabase.from('review_templates').insert({
+    stage_id: payload.stageId || null,
+    document_label: payload.documentLabel.trim() || 'Review PDF',
+    title: payload.title.trim(),
+    description: payload.description?.trim() ?? '',
+    file_name: payload.file.name,
+    file_path: filePath,
+    file_size_bytes: payload.file.size,
+    uploaded_by: actor.auth_user_id,
+  });
+  if (insErr) {
+    await supabase.storage.from(STORAGE_BUCKET).remove([filePath]);
+    throw new Error(insErr.message);
+  }
+}
+
+export async function deleteReviewTemplate(templateId: string, filePath: string): Promise<void> {
+  if (filePath) {
+    await supabase.storage.from(STORAGE_BUCKET).remove([filePath]).catch(() => undefined);
+  }
+  const { error } = await supabase.from('review_templates').delete().eq('id', templateId);
+  if (error) throw new Error(error.message);
+}
+
+export async function uploadSdgSubmission(
+  actor: AuthSession,
+  teamId: string,
+  payload: {
+    sdgGoals: string[];
+    title: string;
+    summary: string;
+    file: File;
+  }
+): Promise<void> {
+  if (payload.file.type !== 'application/pdf' && !payload.file.name.toLowerCase().endsWith('.pdf')) {
+    throw new Error('Only PDF files are permitted for SDG upload.');
+  }
+  if (payload.file.size > 15 * 1024 * 1024) {
+    throw new Error('SDG PDF size must not exceed 15 MB.');
+  }
+  const cleanName = payload.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const filePath = `${teamId}/sdg/${Date.now()}_${cleanName}`;
+  const { error: upErr } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .upload(filePath, payload.file, { contentType: 'application/pdf', upsert: false });
+  if (upErr) throw new Error(upErr.message);
+
+  const { error: insErr } = await supabase.from('sdg_submissions').insert({
+    team_id: teamId,
+    sdg_goals: payload.sdgGoals,
+    title: payload.title.trim(),
+    summary: payload.summary.trim(),
+    file_name: payload.file.name,
+    file_path: filePath,
+    file_size_bytes: payload.file.size,
+    uploaded_by: actor.auth_user_id,
+    attached_stage_ids: [],
+  });
+  if (insErr) {
+    await supabase.storage.from(STORAGE_BUCKET).remove([filePath]);
+    throw new Error(insErr.message);
+  }
+}
+
+export async function attachSdgToStage(sdgId: string, stageId: string, currentStageIds: string[]): Promise<void> {
+  const next = Array.from(new Set([...currentStageIds, stageId]));
+  const { error } = await supabase
+    .from('sdg_submissions')
+    .update({ attached_stage_ids: next, updated_at: new Date().toISOString() })
+    .eq('id', sdgId);
   if (error) throw new Error(error.message);
 }
 

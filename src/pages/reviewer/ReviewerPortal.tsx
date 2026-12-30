@@ -4,6 +4,7 @@ import {
   Award,
   BarChart3,
   Bell,
+  BookOpen,
   Calendar,
   CheckCircle2,
   ClipboardCheck,
@@ -30,6 +31,8 @@ import {
 import { PortalShell, type NavItem } from '../../components/layout/PortalShell';
 import { CriteriaScoreBreakdown, EvaluationCriteriaForm } from '../../components/shared/EvaluationCriteriaForm';
 import { TeamProjectTimeline } from '../../components/shared/TeamProjectTimeline';
+import { PaperPublicationsPage } from '../../components/shared/PaperPublicationsPage';
+import { TemplatesPage } from '../../components/shared/TemplatesPage';
 import { NotificationsPage, ProfilePage, SupportTicketsPage } from '../../components/shared/SharedPages';
 import { AppBrandLoader } from '../../components/shared/AppBrandLoader';
 import {
@@ -108,6 +111,8 @@ const REVIEWER_NAV: NavItem[] = [
   { id: 'evaluation', label: 'Mark Entry', shortLabel: 'Marks', icon: ClipboardCheck, keywords: ['marks', 'bulk', 'publish', 'rubric'] },
   { id: 'marks-overview', label: 'Marks Overview', icon: Award, keywords: ['overview', 'table', 'cards', 'export'] },
   { id: 'submissions', label: 'Uploaded Files', icon: FileText, keywords: ['pdf', 'verify'] },
+  { id: 'templates', label: 'Templates', icon: FileSpreadsheet, keywords: ['template', 'pdf', 'sample'] },
+  { id: 'papers', label: 'Paper Publication', icon: BookOpen, keywords: ['journal', 'conference', 'paper'] },
   { id: 'instructions', label: 'Instructions', icon: Megaphone, keywords: ['directive', 'remarks'] },
   { id: 'tasks', label: 'Tasks', icon: CheckCircle2, keywords: ['assign', 'deadline'] },
   { id: 'history', label: 'History & Reports', icon: History, keywords: ['audit', 'log', 'export', 'excel', 'pdf'] },
@@ -167,6 +172,7 @@ export function ReviewerPortal() {
   // Required Files selector inside Marks Entry
   const [newFilePreset, setNewFilePreset] = useState(FILE_TYPE_PRESETS[0]);
   const [newFileReqType, setNewFileReqType] = useState<'Optional Template' | 'Required'>('Optional Template');
+  const [newFileTemplateId, setNewFileTemplateId] = useState('');
   const [savingFiles, setSavingFiles] = useState(false);
 
   // Attendance state
@@ -561,7 +567,10 @@ export function ReviewerPortal() {
     }
     setSavingFiles(true);
     try {
-      await updateStageRequiredFiles(selectedEvalStage.id, [...current, label]);
+      const nextTemplates = { ...(selectedEvalStage.file_templates ?? {}) };
+      if (newFileTemplateId) nextTemplates[label] = newFileTemplateId;
+      await updateStageRequiredFiles(selectedEvalStage.id, [...current, label], nextTemplates);
+      setNewFileTemplateId('');
       await refresh();
       notify(`Added "${label}" to ${selectedEvalStage.name} required files.`, 'success');
     } catch (err) {
@@ -1520,6 +1529,16 @@ export function ReviewerPortal() {
                           <option value="Optional Template">Optional Template</option>
                           <option value="Required">Required</option>
                         </select>
+                        <select
+                          value={newFileTemplateId}
+                          onChange={(e) => setNewFileTemplateId(e.target.value)}
+                          className={`${INPUT_CLS} sm:w-52`}
+                        >
+                          <option value="">No Template Attached</option>
+                          {(db.review_templates ?? []).map((t) => (
+                            <option key={t.id} value={t.id}>{t.title} ({t.document_label})</option>
+                          ))}
+                        </select>
                         <button
                           type="button"
                           disabled={savingFiles}
@@ -1699,6 +1718,7 @@ export function ReviewerPortal() {
                                     stage={selectedEvalStage}
                                     criteriaScores={draft.criteria}
                                     feedback={draft.feedback}
+                                    hideFeedback
                                     onCriterionChange={(key, value) =>
                                       setEvalDrafts((prev) => ({
                                         ...prev,
@@ -1719,14 +1739,7 @@ export function ReviewerPortal() {
                               })}
                             </div>
 
-                            <Card className="p-4 flex flex-wrap items-center justify-between gap-3">
-                              <input
-                                type="text"
-                                value={evalReason}
-                                onChange={(e) => setEvalReason(e.target.value)}
-                                placeholder="Optional reason for audit trail..."
-                                className={`${INPUT_CLS} max-w-md`}
-                              />
+                            <Card className="p-4 flex flex-wrap items-center justify-end gap-3">
                               <div className="flex flex-wrap items-center gap-2.5">
                                 {selectedEvalRecord && (
                                   <button type="button" onClick={() => setEditingEval(false)} className={BTN_OUTLINE}>
@@ -1964,6 +1977,53 @@ export function ReviewerPortal() {
                     )}
                   </>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const extStudents = assignedStudents.filter((s) => s.student.is_external_dept);
+                    if (extStudents.length === 0) {
+                      notify('No other-department students assigned to you.', 'info');
+                      return;
+                    }
+                    exportToExcel(
+                      `REC_DTI_Other_Dept_Marks_${activeStage?.name.replace(/\s+/g, '_') ?? 'Review'}`,
+                      'Other Dept Marks',
+                      [
+                        { header: 'Roll Number', key: 'roll' },
+                        { header: 'Student Name', key: 'name' },
+                        { header: 'Department', key: 'dept' },
+                        { header: 'Team ID', key: 'team_id' },
+                        { header: 'Team Name', key: 'team_name' },
+                        ...criteria.map((c) => ({ header: c.label, key: c.key })),
+                        { header: 'Total', key: 'total' },
+                      ],
+                      extStudents.map((s) => {
+                        const ev = s.team && activeStage
+                          ? db.evaluations.find((e) => e.team_id === s.team!.id && e.stage_id === activeStage.id) ?? null
+                          : null;
+                        const mk = ev
+                          ? db.evaluation_marks.find((m) => m.evaluation_id === ev.id && m.student_id === s.student.id) ?? null
+                          : null;
+                        const row: Record<string, unknown> = {
+                          roll: s.student.roll_number,
+                          name: s.student.student_name,
+                          dept: s.student.department,
+                          team_id: s.team?.final_team_id ?? s.team?.team_code ?? '—',
+                          team_name: s.team?.team_name ?? '—',
+                          total: mk ? `${mk.marks_obtained} / ${mk.max_marks}` : '—',
+                        };
+                        criteria.forEach((c) => {
+                          row[c.key] = mk?.criteria_scores?.[c.key] ?? '—';
+                        });
+                        return row;
+                      })
+                    );
+                    notify(`Exported ${extStudents.length} other-department student mark(s) to Excel.`, 'success');
+                  }}
+                  className={BTN_OUTLINE}
+                >
+                  <FileSpreadsheet className="w-4 h-4" /> Other Depts Excel
+                </button>
                 <button type="button" onClick={() => exportOverview('excel')} className={BTN_OUTLINE}>
                   <FileSpreadsheet className="w-4 h-4" /> Excel
                 </button>
@@ -2156,7 +2216,7 @@ export function ReviewerPortal() {
         const effectiveAttStageId = activeAttSchedule?.stage_id ?? '';
         const effectiveAttDate = activeAttSchedule?.scheduled_date ?? '';
         const todayIso = new Date().toISOString().slice(0, 10);
-        const isReviewDateToday = Boolean(effectiveAttDate && todayIso === effectiveAttDate);
+        const isReviewDateToday = Boolean(effectiveAttDate && todayIso >= effectiveAttDate);
 
         const targetStudents =
           attMode === 'review'
@@ -3292,6 +3352,8 @@ export function ReviewerPortal() {
         </div>
       )}
 
+      {activeView === 'templates' && <TemplatesPage canManage />}
+      {activeView === 'papers' && <PaperPublicationsPage role="reviewer" />}
       {activeView === 'notifications' && (
         <NotificationsPage heading="Reviewer Notifications" onNavigateNotification={handleNotificationNavigate} />
       )}

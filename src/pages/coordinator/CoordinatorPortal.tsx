@@ -3,7 +3,9 @@ import {
   AlertCircle,
   Award,
   Bell,
+  BookOpen,
   Calendar,
+  CalendarClock,
   CheckCircle2,
   ClipboardList,
   Download,
@@ -13,8 +15,10 @@ import {
   GraduationCap,
   HelpCircle,
   LayoutGrid,
+  Pencil,
   Plus,
   Search,
+  Trash2,
   User,
   UserCheck,
   Users,
@@ -22,6 +26,8 @@ import {
 import { PortalShell, type NavItem } from '../../components/layout/PortalShell';
 import { CriteriaScoreBreakdown } from '../../components/shared/EvaluationCriteriaForm';
 import { TeamProjectTimeline } from '../../components/shared/TeamProjectTimeline';
+import { PaperPublicationsPage } from '../../components/shared/PaperPublicationsPage';
+import { TemplatesPage } from '../../components/shared/TemplatesPage';
 import { NotificationsPage, ProfilePage, SupportTicketsPage } from '../../components/shared/SharedPages';
 import { AppBrandLoader } from '../../components/shared/AppBrandLoader';
 import {
@@ -51,17 +57,29 @@ import {
   resolveSubmissionForExport,
 } from '../../lib/exportUtils';
 import { getCriteriaForStage } from '../../lib/reviewCriteria';
-import { getEnrichedReviewers, getEnrichedStudents, getEnrichedTeams, getSubmissionExportUrl, saveCommonReviewSchedule } from '../../services/portalService';
+import {
+  adminUpdateStageConfig,
+  createReviewStage,
+  deleteReviewStage,
+  getEnrichedReviewers,
+  getEnrichedStudents,
+  getEnrichedTeams,
+  getSubmissionExportUrl,
+  saveCommonScheduleForAllReviewers,
+} from '../../services/portalService';
 import type { EnrichedTeam, NotificationItem } from '../../types/portal';
 
 const COORDINATOR_NAV: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', shortLabel: 'Dashboard', icon: LayoutGrid, keywords: ['home', 'overview'] },
   { id: 'students', label: 'All Students', shortLabel: 'Students', icon: GraduationCap, keywords: ['student', 'roll', 'team formation'] },
   { id: 'teams', label: 'Teams & Projects', shortLabel: 'Teams', icon: Users, keywords: ['team', 'formation', 'project'] },
-  { id: 'schedules', label: 'Review Schedules', icon: Calendar, keywords: ['schedule', 'reviewer'] },
+  { id: 'reviews', label: 'Review Stages & Marks', icon: CalendarClock, keywords: ['stage', 'splits', 'marks', 'add', 'delete'] },
+  { id: 'schedules', label: 'Common Review Schedule', icon: Calendar, keywords: ['schedule', 'common', 'date'] },
   { id: 'marks-overview', label: 'Marks Overview', shortLabel: 'Marks', icon: Award, keywords: ['marks', 'overview', 'export'] },
   { id: 'attendance', label: 'Attendance', shortLabel: 'Attendance', icon: UserCheck, keywords: ['present', 'absent'] },
   { id: 'submissions', label: 'Uploaded Files', icon: FileText, keywords: ['pdf', 'documents'] },
+  { id: 'templates', label: 'Templates', icon: FileSpreadsheet, keywords: ['template', 'pdf'] },
+  { id: 'papers', label: 'Paper Publication', icon: BookOpen, keywords: ['paper', 'journal', 'conference'] },
   { id: 'notifications', label: 'Notifications', icon: Bell, keywords: ['alert'] },
   { id: 'profile', label: 'Profile & Account', icon: User, keywords: ['password'] },
   { id: 'support', label: 'Help & Support', icon: HelpCircle, keywords: ['ticket'] },
@@ -100,10 +118,8 @@ export function CoordinatorPortal() {
   const [subViewMode, setSubViewMode] = useViewMode('coord_submissions', 'card');
   const [exportingDocs, setExportingDocs] = useState<string | null>(null);
 
-  // Coordinator Review Schedule Modal state
+  // Coordinator Common Review Schedule Modal state
   const [schModal, setSchModal] = useState<{
-    reviewerId: string;
-    reviewerName: string;
     stageId: string;
     stageName: string;
     date: string;
@@ -113,6 +129,22 @@ export function CoordinatorPortal() {
     instructions: string;
   } | null>(null);
   const [savingSch, setSavingSch] = useState(false);
+
+  // Coordinator Review Stage Add / Edit Modal state
+  const [editingStageModal, setEditingStageModal] = useState<{
+    id: string;
+    name: string;
+    subtitle: string;
+    max_marks: number;
+    default_deadline: string;
+    stage_number: number;
+    criteriaSplits: Array<{ key: string; label: string; max_marks: number }>;
+  } | null>(null);
+  const [addStageOpen, setAddStageOpen] = useState(false);
+  const [newStageName, setNewStageName] = useState('');
+  const [newStageSubtitle, setNewStageSubtitle] = useState('');
+  const [newStageMax, setNewStageMax] = useState(50);
+  const [newStageDeadline, setNewStageDeadline] = useState('');
 
   const students = useMemo(() => (db ? getEnrichedStudents(db) : []), [db]);
   const reviewers = useMemo(() => (db ? getEnrichedReviewers(db) : []), [db]);
@@ -423,15 +455,6 @@ export function CoordinatorPortal() {
                   <div className="flex flex-col gap-1">
                     <h2 className="font-headline text-title-md text-on-surface">{t.team.team_name}</h2>
                     <p className="font-label text-body-sm font-bold text-primary">{t.project?.title ?? 'Project not created yet'}</p>
-                    {t.project && (
-                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                        <Badge tone="neutral">{t.project.project_type || 'Software'}</Badge>
-                        {t.project.theme && <Badge tone="primary">{t.project.theme}</Badge>}
-                      </div>
-                    )}
-                    {t.project?.abstract && (
-                      <p className="font-body text-[12px] text-on-surface-muted line-clamp-2 mt-1 leading-relaxed">{t.project.abstract}</p>
-                    )}
                   </div>
                   <p className="font-label text-[12px] font-semibold text-primary">Reviewer: {t.reviewer?.faculty_name ?? 'Unassigned'}</p>
                   <p className="font-body text-[11px] text-on-surface-muted leading-snug">
@@ -450,86 +473,157 @@ export function CoordinatorPortal() {
         </div>
       )}
 
-      {/* ==================== REVIEW SCHEDULES (Coordinator Can Schedule & Publish) ==================== */}
+      {/* ==================== REVIEW STAGES & MARKS (Add / Edit / Delete Stages & Splits) ==================== */}
+      {activeView === 'reviews' && (
+        <div className="flex flex-col gap-4">
+          <SectionHeader
+            eyebrow="Review Configuration"
+            title={`Review Stages & Marks Split-Up (${stages.length})`}
+            subtitle="Configure number of reviews, fixed max marks, and criterion splits uniformly across all reviewers."
+            actions={
+              <button
+                type="button"
+                onClick={() => {
+                  const nextNum = stages.length > 0 ? Math.max(...stages.map((s) => s.stage_number)) + 1 : 0;
+                  setNewStageName(`${nextNum}th Review`);
+                  setNewStageSubtitle('');
+                  setNewStageMax(50);
+                  setNewStageDeadline('');
+                  setAddStageOpen(true);
+                }}
+                className={BTN_PRIMARY}
+              >
+                <Plus className="w-4 h-4" /> Add Review Stage
+              </button>
+            }
+          />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {stages.map((s) => {
+              const critList = getCriteriaForStage(s, db.evaluation_criteria);
+              return (
+                <Card key={s.id} className="p-4 flex flex-col justify-between gap-3">
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-headline text-title-md text-on-surface">{s.name}</h2>
+                      <Badge tone="primary" mono>Max {s.max_marks}</Badge>
+                    </div>
+                    <p className="font-body text-[12px] text-on-surface-muted">{s.subtitle || s.description}</p>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {critList.map((c) => (
+                        <Badge key={c.key} tone="neutral" mono>{c.label}: {c.max_marks ?? s.max_marks}</Badge>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="pt-2.5 border-t border-outline-subtle flex items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] text-on-surface-muted">{formatDate(s.default_deadline)}</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingStageModal({
+                            id: s.id,
+                            name: s.name,
+                            subtitle: s.subtitle,
+                            max_marks: s.max_marks,
+                            default_deadline: s.default_deadline ? s.default_deadline.slice(0, 10) : '',
+                            stage_number: s.stage_number,
+                            criteriaSplits: critList.map((c) => ({
+                              key: c.key,
+                              label: c.label,
+                              max_marks: Number(c.max_marks ?? 0),
+                            })),
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-container text-primary font-label text-[11px] hover:bg-primary hover:text-on-primary transition-colors"
+                      >
+                        <Pencil className="w-3 h-3" /> Edit Stage
+                      </button>
+                      {stages.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await deleteReviewStage(s.id);
+                              await refresh();
+                              notify(`Deleted ${s.name}.`, 'info');
+                            } catch (err) {
+                              notify(err instanceof Error ? err.message : 'Unable to delete stage.', 'error');
+                            }
+                          }}
+                          className="p-1.5 rounded-full bg-error-container text-error"
+                          title="Delete Review Stage"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== COMMON REVIEW SCHEDULE (One Common Schedule for All Reviewers) ==================== */}
       {activeView === 'schedules' && (
         <div className="flex flex-col gap-4">
           <SectionHeader
-            eyebrow="Coordinator Review Governance"
-            title="Reviewer-Wise Schedules"
-            subtitle="Schedule, update, or publish review windows for any assigned faculty reviewer."
+            eyebrow="Common Academic Calendar"
+            title="Common Review Schedule"
+            subtitle="Set one common review schedule per stage applied uniformly across all faculty reviewers and students."
           />
-          <div className="grid grid-cols-1 gap-4">
-            {reviewers.map((r) => (
-              <Card key={r.reviewer.id} className="p-4 sm:p-5 flex flex-col gap-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-outline-subtle">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-headline text-title-md text-on-surface">{r.reviewer.faculty_name}</h2>
-                      <Badge tone="primary" mono>{r.reviewer.faculty_id}</Badge>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {stages.map((stg) => {
+              const stageSchedules = db.review_schedules.filter((s) => s.stage_id === stg.id);
+              const sample = stageSchedules.find((s) => s.status === 'published') ?? stageSchedules[0] ?? null;
+              const publishedCount = stageSchedules.filter((s) => s.status === 'published').length;
+              return (
+                <Card key={stg.id} className="p-4 sm:p-5 flex flex-col justify-between gap-3">
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge tone="primary">{stg.name}</Badge>
+                      {sample ? (
+                        <Badge tone={publishedCount > 0 ? 'success' : 'warning'}>
+                          {publishedCount > 0 ? 'Published' : 'Draft'}
+                        </Badge>
+                      ) : (
+                        <Badge tone="neutral">Not Scheduled</Badge>
+                      )}
                     </div>
-                    <p className="font-body text-[12px] text-on-surface-muted mt-0.5">
-                      {r.assignedStudentsCount} student(s) • {r.assignedTeams.length} team(s)
-                    </p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  {stages.map((stg) => {
-                    const sch = db.review_schedules.find((s) => s.reviewer_id === r.reviewer.id && s.stage_id === stg.id);
-                    return (
-                      <div
-                        key={stg.id}
-                        className="p-3.5 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col justify-between gap-2.5"
-                      >
-                        <div className="flex flex-col gap-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-label text-body-sm font-bold text-primary">{stg.name}</span>
-                            {sch ? (
-                              <Badge tone={sch.status === 'published' ? 'success' : 'warning'}>{sch.status}</Badge>
-                            ) : (
-                              <Badge tone="neutral">Unscheduled</Badge>
-                            )}
-                          </div>
-                          {sch ? (
-                            <>
-                              <p className="font-mono text-[12px] text-on-surface font-semibold mt-1 tabular-nums">
-                                {formatDate(sch.scheduled_date)}
-                              </p>
-                              <p className="font-body text-[11px] text-on-surface-muted">
-                                {sch.start_time} – {sch.end_time}
-                              </p>
-                              <p className="font-body text-[11px] text-primary truncate">{sch.venue}</p>
-                            </>
-                          ) : (
-                            <p className="font-body text-[11px] text-on-surface-muted mt-1">
-                              No review date assigned yet.
-                            </p>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSchModal({
-                              reviewerId: r.reviewer.id,
-                              reviewerName: r.reviewer.faculty_name,
-                              stageId: stg.id,
-                              stageName: stg.name,
-                              date: sch?.scheduled_date ?? new Date().toISOString().slice(0, 10),
-                              startTime: sch?.start_time ?? '09:00 AM',
-                              endTime: sch?.end_time ?? '12:00 PM',
-                              venue: sch?.venue ?? 'Design Thinking Lab',
-                              instructions: sch?.instructions ?? '',
-                            })
-                          }
-                          className={sch ? BTN_OUTLINE : BTN_PRIMARY}
-                        >
-                          <Plus className="w-3.5 h-3.5" /> {sch ? 'Edit Schedule' : 'Schedule'}
-                        </button>
+                    <h2 className="font-headline text-title-md text-on-surface">{stg.subtitle}</h2>
+                    {sample ? (
+                      <div className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-1">
+                        <p className="font-mono text-[12px] font-bold text-on-surface">{formatDate(sample.scheduled_date)}</p>
+                        <p className="font-body text-[12px] text-on-surface-muted">{sample.start_time} – {sample.end_time}</p>
+                        <p className="font-body text-[12px] text-primary">{sample.venue}</p>
                       </div>
-                    );
-                  })}
-                </div>
-              </Card>
-            ))}
+                    ) : (
+                      <p className="font-body text-[12px] text-on-surface-muted">
+                        No common schedule published yet for this review.
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSchModal({
+                        stageId: stg.id,
+                        stageName: stg.name,
+                        date: sample?.scheduled_date ?? new Date().toISOString().slice(0, 10),
+                        startTime: sample?.start_time ?? '09:00 AM',
+                        endTime: sample?.end_time ?? '12:00 PM',
+                        venue: sample?.venue ?? 'Design Thinking Lab',
+                        instructions: sample?.instructions ?? '',
+                      })
+                    }
+                    className={sample ? BTN_OUTLINE : BTN_PRIMARY}
+                  >
+                    <Calendar className="w-4 h-4" /> {sample ? 'Edit Common Schedule' : 'Set Common Schedule'}
+                  </button>
+                </Card>
+              );
+            })}
           </div>
         </div>
       )}
@@ -596,7 +690,48 @@ export function CoordinatorPortal() {
                 <h1 className="font-headline text-headline-lg text-on-surface">Marks Overview (All Reviewers)</h1>
                 <p className="font-body text-body-sm text-on-surface-muted mt-0.5">Criterion-wise marks across every student and reviewer.</p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const extRows = rows.filter((r) => r.student.is_external_dept);
+                    if (extRows.length === 0) {
+                      notify('No other-department students found.', 'info');
+                      return;
+                    }
+                    exportToExcel(
+                      `Coordinator_Other_Dept_Marks_${activeOverviewStage.name}`,
+                      'Other Dept Marks',
+                      [
+                        { header: 'Team ID', key: 'team' },
+                        { header: 'Student', key: 'student' },
+                        { header: 'Roll No', key: 'reg_no' },
+                        { header: 'Department', key: 'dept' },
+                        { header: 'Reviewer', key: 'reviewer' },
+                        ...criteria.map((c) => ({ header: c.label, key: c.key })),
+                        { header: `Total (${activeOverviewStage.max_marks})`, key: 'total' },
+                      ],
+                      extRows.map((r) => {
+                        const out: Record<string, unknown> = {
+                          team: r.teamDisplay,
+                          student: r.student.student_name,
+                          reg_no: r.student.roll_number,
+                          dept: r.student.department,
+                          reviewer: r.reviewer?.faculty_name ?? '—',
+                          total: r.mark ? r.mark.marks_obtained : '—',
+                        };
+                        criteria.forEach((c) => {
+                          out[c.key] = r.mark?.criteria_scores?.[c.key] ?? '—';
+                        });
+                        return out;
+                      })
+                    );
+                    notify(`Exported ${extRows.length} other-department student mark(s) to Excel.`, 'success');
+                  }}
+                  className={BTN_OUTLINE}
+                >
+                  <FileSpreadsheet className="w-4 h-4" /> Other Depts Excel
+                </button>
                 <button type="button" onClick={() => exportOverview('excel')} className={BTN_OUTLINE}><FileSpreadsheet className="w-4 h-4" /> Excel</button>
                 <button type="button" onClick={() => exportOverview('pdf')} className={BTN_PRIMARY}><Download className="w-4 h-4" /> PDF</button>
               </div>
@@ -1071,9 +1206,175 @@ export function CoordinatorPortal() {
         );
       })()}
 
+      {activeView === 'templates' && <TemplatesPage canManage />}
+      {activeView === 'papers' && <PaperPublicationsPage role="coordinator" />}
       {activeView === 'notifications' && <NotificationsPage heading="Coordinator Notifications" onNavigateNotification={handleNotificationNavigate} />}
       {activeView === 'profile' && <ProfilePage />}
       {activeView === 'support' && <SupportTicketsPage initialTicketId={focusedTicketId} />}
+
+      {/* Add Review Stage Modal */}
+      <Modal open={addStageOpen} onClose={() => setAddStageOpen(false)} title="Add New Review Stage" subtitle="Add an additional review stage and configure its mark splits.">
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              const nextNum = stages.length > 0 ? Math.max(...stages.map((s) => s.stage_number)) + 1 : 0;
+              await createReviewStage({
+                stage_number: nextNum,
+                name: newStageName,
+                subtitle: newStageSubtitle,
+                max_marks: newStageMax,
+                default_deadline: newStageDeadline || null,
+              });
+              setAddStageOpen(false);
+              await refresh();
+              notify(`Added "${newStageName}"!`, 'success');
+            } catch (err) {
+              notify(err instanceof Error ? err.message : 'Unable to add review stage.', 'error');
+            }
+          }}
+          className="flex flex-col gap-3"
+        >
+          <input required value={newStageName} onChange={(e) => setNewStageName(e.target.value)} placeholder="Stage Name (e.g., 4th Review) *" className={INPUT_CLS} />
+          <input required value={newStageSubtitle} onChange={(e) => setNewStageSubtitle(e.target.value)} placeholder="Subtitle (e.g., Final Demo & Viva) *" className={INPUT_CLS} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input type="number" min={1} required value={newStageMax} onChange={(e) => setNewStageMax(Number(e.target.value))} placeholder="Fixed Max Marks" className={INPUT_CLS} />
+            <input type="date" value={newStageDeadline} onChange={(e) => setNewStageDeadline(e.target.value)} className={INPUT_CLS} />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setAddStageOpen(false)} className={BTN_OUTLINE}>Cancel</button>
+            <button type="submit" className={BTN_PRIMARY}>Add Review Stage</button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Review Stage & Splits Modal (Coordinator) */}
+      <Modal
+        open={Boolean(editingStageModal)}
+        onClose={() => setEditingStageModal(null)}
+        title={`Configure ${editingStageModal?.name ?? 'Review Stage'}`}
+        subtitle="Add, edit, or delete mark splits. Split-up total cannot exceed Fixed Max Marks."
+        maxWidth="max-w-lg"
+      >
+        {editingStageModal && (() => {
+          const splitSum = editingStageModal.criteriaSplits.reduce((acc, c) => acc + Number(c.max_marks || 0), 0);
+          const exceedsMax = splitSum > editingStageModal.max_marks;
+          return (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (exceedsMax) {
+                  notify(`Split-up sum (${splitSum}) cannot exceed max marks (${editingStageModal.max_marks}).`, 'error');
+                  return;
+                }
+                try {
+                  await adminUpdateStageConfig(
+                    editingStageModal.id,
+                    {
+                      name: editingStageModal.name.trim(),
+                      subtitle: editingStageModal.subtitle.trim(),
+                      max_marks: editingStageModal.max_marks,
+                      default_deadline: editingStageModal.default_deadline || null,
+                    },
+                    editingStageModal.criteriaSplits.map((c, idx) => ({
+                      criterion_key: c.key,
+                      label: c.label,
+                      max_marks: Number(c.max_marks),
+                      display_order: idx + 1,
+                    }))
+                  );
+                  setEditingStageModal(null);
+                  await refresh();
+                  notify(`${editingStageModal.name} updated.`, 'success');
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : 'Update failed.', 'error');
+                }
+              }}
+              className="flex flex-col gap-3"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input required value={editingStageModal.name} onChange={(e) => setEditingStageModal({ ...editingStageModal, name: e.target.value })} placeholder="Stage Name" className={INPUT_CLS} />
+                <input required value={editingStageModal.subtitle} onChange={(e) => setEditingStageModal({ ...editingStageModal, subtitle: e.target.value })} placeholder="Subtitle" className={INPUT_CLS} />
+                <input type="number" min={1} required value={editingStageModal.max_marks} onChange={(e) => setEditingStageModal({ ...editingStageModal, max_marks: Number(e.target.value) })} placeholder="Max Marks" className={INPUT_CLS} />
+                <input type="date" value={editingStageModal.default_deadline} onChange={(e) => setEditingStageModal({ ...editingStageModal, default_deadline: e.target.value })} className={INPUT_CLS} />
+              </div>
+              <div className="p-3.5 rounded-lg bg-surface-canvas border border-outline-subtle flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-label text-[11px] uppercase text-primary">Marks Split-Up (Add / Edit / Delete)</span>
+                  <div className="flex items-center gap-2">
+                    <Badge tone={exceedsMax ? 'error' : 'success'} mono>Sum: {splitSum} / {editingStageModal.max_marks}</Badge>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextIdx = editingStageModal.criteriaSplits.length + 1;
+                        setEditingStageModal({
+                          ...editingStageModal,
+                          criteriaSplits: [
+                            ...editingStageModal.criteriaSplits,
+                            { key: `criterion_${Date.now().toString(36)}_${nextIdx}`, label: `Criterion ${nextIdx}`, max_marks: 0 },
+                          ],
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-container text-primary font-label text-[11px]"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add Split
+                    </button>
+                  </div>
+                </div>
+                <div className="divide-y divide-outline-subtle">
+                  {editingStageModal.criteriaSplits.map((c, idx) => (
+                    <div key={c.key} className="flex flex-wrap items-center justify-between py-2 gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={c.label}
+                        onChange={(e) => setEditingStageModal({
+                          ...editingStageModal,
+                          criteriaSplits: editingStageModal.criteriaSplits.map((item, i) => (i === idx ? { ...item, label: e.target.value } : item)),
+                        })}
+                        className="flex-1 min-w-[140px] px-2.5 py-1 rounded-md border border-outline bg-surface font-body text-body-sm"
+                      />
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          max={editingStageModal.max_marks}
+                          required
+                          value={c.max_marks}
+                          onChange={(e) => {
+                            const val = Math.max(0, Math.min(editingStageModal.max_marks, Number(e.target.value) || 0));
+                            setEditingStageModal({
+                              ...editingStageModal,
+                              criteriaSplits: editingStageModal.criteriaSplits.map((item, i) => (i === idx ? { ...item, max_marks: val } : item)),
+                            });
+                          }}
+                          className="w-20 px-2.5 py-1 text-right rounded-md border border-outline bg-surface font-mono text-mono-sm"
+                        />
+                        {editingStageModal.criteriaSplits.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingStageModal({
+                              ...editingStageModal,
+                              criteriaSplits: editingStageModal.criteriaSplits.filter((_, i) => i !== idx),
+                            })}
+                            className="p-1.5 rounded-md text-error hover:bg-error-container"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setEditingStageModal(null)} className={BTN_OUTLINE}>Cancel</button>
+                <button type="submit" disabled={exceedsMax} className={BTN_PRIMARY}>Save Stage</button>
+              </div>
+            </form>
+          );
+        })()}
+      </Modal>
 
       <Modal
         open={Boolean(viewingTeam)}
@@ -1130,12 +1431,12 @@ export function CoordinatorPortal() {
         )}
       </Modal>
 
-      {/* Coordinator Schedule Modal */}
+      {/* Common Schedule Modal (Applies to All Reviewers) */}
       <Modal
         open={Boolean(schModal)}
         onClose={() => setSchModal(null)}
-        title={schModal ? `${schModal.stageName} — ${schModal.reviewerName}` : 'Schedule Review'}
-        subtitle="Set review date, time window, and venue, then save as draft or publish."
+        title={schModal ? `Common Schedule — ${schModal.stageName}` : 'Common Schedule'}
+        subtitle="Applies uniformly to all faculty reviewers and notifies all students when published."
       >
         {schModal && (
           <div className="flex flex-col gap-3">
@@ -1168,8 +1469,7 @@ export function CoordinatorPortal() {
                 onClick={async () => {
                   setSavingSch(true);
                   try {
-                    await saveCommonReviewSchedule(session, db, {
-                      reviewerId: schModal.reviewerId,
+                    await saveCommonScheduleForAllReviewers(session, db, {
                       stageId: schModal.stageId,
                       scheduledDate: schModal.date,
                       startTime: schModal.startTime,
@@ -1180,7 +1480,7 @@ export function CoordinatorPortal() {
                     });
                     setSchModal(null);
                     await refresh();
-                    notify('Schedule saved as draft.', 'success');
+                    notify('Common schedule saved as draft across all reviewers.', 'success');
                   } catch (err) {
                     notify(err instanceof Error ? err.message : 'Failed.', 'error');
                   } finally {
@@ -1197,8 +1497,7 @@ export function CoordinatorPortal() {
                 onClick={async () => {
                   setSavingSch(true);
                   try {
-                    await saveCommonReviewSchedule(session, db, {
-                      reviewerId: schModal.reviewerId,
+                    await saveCommonScheduleForAllReviewers(session, db, {
                       stageId: schModal.stageId,
                       scheduledDate: schModal.date,
                       startTime: schModal.startTime,
@@ -1209,7 +1508,7 @@ export function CoordinatorPortal() {
                     });
                     setSchModal(null);
                     await refresh();
-                    notify('Review schedule published & students notified!', 'success');
+                    notify('Common review schedule published to all reviewers & students!', 'success');
                   } catch (err) {
                     notify(err instanceof Error ? err.message : 'Failed.', 'error');
                   } finally {
@@ -1218,7 +1517,7 @@ export function CoordinatorPortal() {
                 }}
                 className={BTN_PRIMARY}
               >
-                Publish Schedule
+                Publish Common Schedule
               </button>
             </div>
           </div>

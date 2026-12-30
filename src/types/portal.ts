@@ -169,7 +169,36 @@ export interface ReviewStage {
   default_deadline: string | null;
   description: string;
   required_files: string[];
+  file_templates?: Record<string, string>;
   is_active: boolean;
+}
+
+export interface ReviewTemplate {
+  id: string;
+  stage_id: string | null;
+  document_label: string;
+  title: string;
+  description: string;
+  file_name: string;
+  file_path: string;
+  file_size_bytes: number;
+  uploaded_by: string | null;
+  created_at: string;
+}
+
+export interface SdgSubmission {
+  id: string;
+  team_id: string;
+  sdg_goals: string[];
+  title: string;
+  summary: string;
+  file_name: string;
+  file_path: string;
+  file_size_bytes: number;
+  uploaded_by: string | null;
+  attached_stage_ids: string[];
+  created_at: string;
+  updated_at: string;
 }
 
 export interface EvaluationCriterionRow {
@@ -453,6 +482,8 @@ export interface PortalDatabase {
   maintenance_allowed_users?: MaintenanceAllowedUser[];
   other_dept_member_requests?: OtherDeptMemberRequest[];
   paper_publications?: PaperPublication[];
+  review_templates?: ReviewTemplate[];
+  sdg_submissions?: SdgSubmission[];
 }
 
 export interface AuthSession {

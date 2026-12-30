@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Bell,
+  BookOpen,
   CalendarClock,
   CheckCircle2,
   ClipboardList,
@@ -28,6 +29,8 @@ import {
 import { PortalShell, type NavItem } from '../../components/layout/PortalShell';
 import { AuditControlCentre } from '../../components/admin/AuditControlCentre';
 import { SystemSettingsPage } from '../../components/admin/SystemSettingsPage';
+import { PaperPublicationsPage } from '../../components/shared/PaperPublicationsPage';
+import { TemplatesPage } from '../../components/shared/TemplatesPage';
 import { CriteriaScoreBreakdown, EvaluationCriteriaForm } from '../../components/shared/EvaluationCriteriaForm';
 import { NotificationsPage, ProfilePage, SupportTicketsPage } from '../../components/shared/SharedPages';
 import { AppBrandLoader } from '../../components/shared/AppBrandLoader';
@@ -86,6 +89,7 @@ import {
   reviewSubmission,
   saveAttendance,
   saveCommonReviewSchedule,
+  saveCommonScheduleForAllReviewers,
   saveEvaluationMarks,
   updateProjectDetails,
 } from '../../services/portalService';
@@ -100,6 +104,8 @@ const ADMIN_NAV: NavItem[] = [
   { id: 'marks', label: 'Marks Management', icon: ClipboardList, keywords: ['history', 'correct', 'rubric'] },
   { id: 'attendance', label: 'Attendance', icon: UserCheck, keywords: ['present', 'absent'] },
   { id: 'documents', label: 'Document Management', icon: FileText, keywords: ['pdf', 'signed'] },
+  { id: 'templates', label: 'Templates', icon: FileSpreadsheet, keywords: ['template', 'pdf'] },
+  { id: 'papers', label: 'Paper Publication', icon: BookOpen, keywords: ['paper', 'journal', 'conference'] },
   { id: 'reports', label: 'Reports & Export', icon: BarChart3, keywords: ['excel', 'pdf'] },
   { id: 'support', label: 'Help & Support', icon: HelpCircle, keywords: ['ticket', 'other'] },
   { id: 'audit', label: 'Audit Logs', icon: ShieldCheck, keywords: ['security', 'log'] },
@@ -1323,20 +1329,23 @@ export function AdminPortal() {
             </Card>
           )}
 
-          {/* Publish / Update Common Schedule for Reviewer */}
+          {/* Publish / Update Common Schedule Across All Reviewers */}
           <Card className="p-5 flex flex-col gap-3">
             <div>
-              <h2 className="font-headline text-headline-md text-on-surface">Publish Common Schedule for Reviewer</h2>
+              <h2 className="font-headline text-headline-md text-on-surface">Publish Common Review Schedule (All Reviewers)</h2>
               <p className="font-body text-body-sm text-on-surface-muted mt-0.5">
-                Assign or update a review schedule for a specific reviewer and notify all their mapped students.
+                Assign or update one common review schedule per stage applied uniformly across all faculty reviewers and students.
               </p>
             </div>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
+                if (!schStageId) {
+                  notify('Please select a review stage.', 'error');
+                  return;
+                }
                 try {
-                  const res = await saveCommonReviewSchedule(session, db, {
-                    reviewerId: schRevId,
+                  const res = await saveCommonScheduleForAllReviewers(session, db, {
                     stageId: schStageId,
                     scheduledDate: schDate,
                     startTime: schStartTime,
@@ -1346,17 +1355,13 @@ export function AdminPortal() {
                     publish: true,
                   });
                   await refresh();
-                  notify(`Schedule published! Notified ${res.notifiedTeams} team(s) (${res.notifiedStudents} student(s)).`, 'success');
+                  notify(`Common schedule published across ${res.reviewerCount} reviewer(s) (${res.notifiedStudents} student notifications)!`, 'success');
                 } catch (err) {
                   notify(err instanceof Error ? err.message : 'Failed.', 'error');
                 }
               }}
-              className="grid grid-cols-1 md:grid-cols-6 gap-2.5"
+              className="grid grid-cols-1 md:grid-cols-5 gap-2.5"
             >
-              <select required value={schRevId} onChange={(e) => setSchRevId(e.target.value)} className={INPUT_CLS}>
-                <option value="">Reviewer</option>
-                {reviewers.map((r) => <option key={r.reviewer.id} value={r.reviewer.id}>{r.reviewer.faculty_id} — {r.reviewer.faculty_name}</option>)}
-              </select>
               <select required value={schStageId} onChange={(e) => setSchStageId(e.target.value)} className={INPUT_CLS}>
                 <option value="">Stage</option>
                 {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -1365,8 +1370,8 @@ export function AdminPortal() {
               <input type="text" required value={schStartTime} onChange={(e) => setSchStartTime(e.target.value)} placeholder="9:00 AM" className={INPUT_CLS} />
               <input type="text" required value={schEndTime} onChange={(e) => setSchEndTime(e.target.value)} placeholder="12:00 PM" className={INPUT_CLS} />
               <input type="text" required value={schVenue} onChange={(e) => setSchVenue(e.target.value)} placeholder="Venue" className={INPUT_CLS} />
-              <input type="text" value={schInstructions} onChange={(e) => setSchInstructions(e.target.value)} placeholder="Common instructions / remarks..." className={`${INPUT_CLS} md:col-span-5`} />
-              <button type="submit" className={BTN_PRIMARY}>Publish Schedule</button>
+              <input type="text" value={schInstructions} onChange={(e) => setSchInstructions(e.target.value)} placeholder="Common instructions / remarks..." className={`${INPUT_CLS} md:col-span-4`} />
+              <button type="submit" className={BTN_PRIMARY}>Publish Common Schedule</button>
             </form>
           </Card>
 
@@ -2100,6 +2105,8 @@ export function AdminPortal() {
       {activeView === 'audit' && (
         <AuditControlCentre logs={db.audit_logs} profiles={db.profiles} notify={notify} />
       )}
+      {activeView === 'templates' && <TemplatesPage canManage />}
+      {activeView === 'papers' && <PaperPublicationsPage role="admin" />}
       {activeView === 'settings' && <SystemSettingsPage />}
 
       {activeView === 'support' && <SupportTicketsPage isAdmin initialTicketId={focusedTicketId} />}
@@ -2296,6 +2303,30 @@ export function AdminPortal() {
                                 Reject
                               </button>
                             </>
+                          )}
+                          {req.status === 'approved' && !db.profiles.some((p) => p.email.toLowerCase() === (req.email || '').toLowerCase()) && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await adminCreateStudent({
+                                    student_name: req.student_name,
+                                    email: req.email || `${req.roll_number.toLowerCase()}@rajalakshmi.edu.in`,
+                                    roll_number: req.roll_number,
+                                    bucket: `Other Dept (${req.department})`,
+                                    section: req.section || undefined,
+                                    reviewer_id: managingTeam.team.assigned_reviewer_id,
+                                  });
+                                  await refresh();
+                                  notify(`Created portal login for ${req.student_name} (${req.roll_number})!`, 'success');
+                                } catch (err) {
+                                  notify(err instanceof Error ? err.message : 'Unable to create login account.', 'error');
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-full bg-primary text-on-primary font-label text-[11px]"
+                            >
+                              + One-Click Create User
+                            </button>
                           )}
                         </div>
                       </div>
