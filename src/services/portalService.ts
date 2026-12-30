@@ -589,7 +589,7 @@ export async function createReviewStage(payload: {
       criterion_key: 'overall_assessment',
       label: 'Overall Assessment',
       max_marks: payload.max_marks,
-      display_order: 1,
+      sort_order: 1,
     });
   }
 }
@@ -1373,7 +1373,7 @@ export async function adminUpdateStageConfig(
         criterion_key: c.criterion_key.trim() || `criterion_${idx + 1}`,
         label: (c.label ?? c.criterion_key).trim(),
         max_marks: Number(c.max_marks || 0),
-        display_order: c.display_order ?? idx + 1,
+        sort_order: c.display_order ?? idx + 1,
       }));
       const { error: insErr } = await supabase.from('evaluation_criteria').insert(rows);
       if (insErr) throw new Error(insErr.message);

@@ -10,6 +10,7 @@ import {
 } from '../services/portalService';
 import type { AuthSession, PortalDatabase } from '../types/portal';
 import { PdfPreviewModal, ToastStack, type ToastItem } from '../components/ui/Primitives';
+import { AppBrandLoader } from '../components/shared/AppBrandLoader';
 
 interface PortalContextValue {
   session: AuthSession | null;
@@ -47,6 +48,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const [db, setDb] = useState<PortalDatabase | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [pdfPreview, setPdfPreview] = useState<{ url: string; fileName: string } | null>(null);
@@ -221,12 +223,16 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    await signOutUser(session);
-    clearPersistedPages();
-    setSession(null);
-    setDb(null);
-    notify('Signed out.', 'info');
-  }, [notify, session]);
+    setSigningOut(true);
+    try {
+      await signOutUser(session);
+      clearPersistedPages();
+      setSession(null);
+      setDb(null);
+    } finally {
+      setSigningOut(false);
+    }
+  }, [session]);
 
   const openPdfPreview = useCallback(
     async (filePath: string, fileName: string) => {
@@ -258,6 +264,14 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {children}
+      {signingOut && (
+        <AppBrandLoader
+          variant="auth"
+          title="Signing Out..."
+          subtitle="Closing your session securely."
+          overlay
+        />
+      )}
       <ToastStack toasts={toasts} onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
       <PdfPreviewModal
         open={Boolean(pdfPreview)}

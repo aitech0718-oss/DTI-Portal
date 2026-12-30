@@ -419,6 +419,37 @@ export function CoordinatorPortal() {
                 >
                   <FileSpreadsheet className="w-4 h-4" /> Other Depts Excel
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const extStudents = students.filter((s) => s.student.is_external_dept);
+                    if (extStudents.length === 0) return;
+                    exportToPDF(
+                      'REC_DTI_Other_Dept_Students',
+                      'Other-Department Students Directory',
+                      `Total: ${extStudents.length}`,
+                      [
+                        { header: 'Roll Number', key: 'roll' },
+                        { header: 'Student Name', key: 'name' },
+                        { header: 'Department', key: 'dept' },
+                        { header: 'Team ID', key: 'team_id' },
+                        { header: 'Team Name', key: 'team_name' },
+                        { header: 'Reviewer', key: 'reviewer' },
+                      ],
+                      extStudents.map((s) => ({
+                        roll: s.student.roll_number,
+                        name: s.student.student_name,
+                        dept: s.student.department,
+                        team_id: s.team?.final_team_id ?? s.team?.team_code ?? '—',
+                        team_name: s.team?.team_name ?? '—',
+                        reviewer: s.reviewer ? `${s.reviewer.faculty_name} (${s.reviewer.faculty_id})` : 'Unassigned',
+                      }))
+                    );
+                  }}
+                  className={BTN_SECONDARY}
+                >
+                  <Download className="w-4 h-4" /> Other Depts PDF
+                </button>
                 <ViewToggle mode={stuViewMode} onChange={setStuViewMode} />
               </>
             }
@@ -613,45 +644,40 @@ export function CoordinatorPortal() {
                   <div className="pt-2.5 border-t border-outline-subtle flex items-center justify-between gap-2">
                     <span className="font-mono text-[11px] text-on-surface-muted">{formatDate(s.default_deadline)}</span>
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditingStageModal({
-                            id: s.id,
-                            name: s.name,
-                            subtitle: s.subtitle,
-                            max_marks: s.max_marks,
-                            default_deadline: s.default_deadline ? s.default_deadline.slice(0, 10) : '',
-                            stage_number: s.stage_number,
-                            criteriaSplits: critList.map((c) => ({
-                              key: c.key,
-                              label: c.label,
-                              max_marks: Number(c.max_marks ?? 0),
-                            })),
-                          })
-                        }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-container text-primary font-label text-[11px] hover:bg-primary hover:text-on-primary transition-colors"
-                      >
-                        <Pencil className="w-3 h-3" /> Edit Stage
-                      </button>
-                      {stages.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              await deleteReviewStage(s.id);
-                              await refresh();
-                              notify(`Deleted ${s.name}.`, 'info');
-                            } catch (err) {
-                              notify(err instanceof Error ? err.message : 'Unable to delete stage.', 'error');
+                      {(() => {
+                        const hasSchedule = db.review_schedules.some((sch) => sch.stage_id === s.id);
+                        return hasSchedule ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingStageModal({
+                                id: s.id,
+                                name: s.name,
+                                subtitle: s.subtitle,
+                                max_marks: s.max_marks,
+                                default_deadline: s.default_deadline ? s.default_deadline.slice(0, 10) : '',
+                                stage_number: s.stage_number,
+                                criteriaSplits: critList.map((c) => ({
+                                  key: c.key,
+                                  label: c.label,
+                                  max_marks: Number(c.max_marks ?? 0),
+                                })),
+                              })
                             }
-                          }}
-                          className="p-1.5 rounded-full bg-error-container text-error"
-                          title="Delete Review Stage"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-container text-primary font-label text-[11px] hover:bg-primary hover:text-on-primary transition-colors"
+                          >
+                            <Pencil className="w-3 h-3" /> Edit Splits
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setActiveView('schedules')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-[11px]"
+                          >
+                            Schedule First →
+                          </button>
+                        );
+                      })()}
                     </div>
                   </div>
                 </Card>
@@ -870,6 +896,37 @@ export function CoordinatorPortal() {
                   className={BTN_OUTLINE}
                 >
                   <FileSpreadsheet className="w-4 h-4" /> Other Depts Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const extStudents = students.filter((s) => s.student.is_external_dept);
+                    if (extStudents.length === 0) return;
+                    exportToPDF(
+                      'REC_DTI_Other_Dept_Students',
+                      'Other-Department Students Directory',
+                      `Total: ${extStudents.length}`,
+                      [
+                        { header: 'Roll Number', key: 'roll' },
+                        { header: 'Student Name', key: 'name' },
+                        { header: 'Department', key: 'dept' },
+                        { header: 'Team ID', key: 'team_id' },
+                        { header: 'Team Name', key: 'team_name' },
+                        { header: 'Reviewer', key: 'reviewer' },
+                      ],
+                      extStudents.map((s) => ({
+                        roll: s.student.roll_number,
+                        name: s.student.student_name,
+                        dept: s.student.department,
+                        team_id: s.team?.final_team_id ?? s.team?.team_code ?? '—',
+                        team_name: s.team?.team_name ?? '—',
+                        reviewer: s.reviewer ? `${s.reviewer.faculty_name} (${s.reviewer.faculty_id})` : 'Unassigned',
+                      }))
+                    );
+                  }}
+                  className={BTN_SECONDARY}
+                >
+                  <Download className="w-4 h-4" /> Other Depts PDF
                 </button>
                 <button type="button" onClick={() => exportOverview('excel')} className={BTN_OUTLINE}><FileSpreadsheet className="w-4 h-4" /> Excel</button>
                 <button type="button" onClick={() => exportOverview('pdf')} className={BTN_PRIMARY}><Download className="w-4 h-4" /> PDF</button>

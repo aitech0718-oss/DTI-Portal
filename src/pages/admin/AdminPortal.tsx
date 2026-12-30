@@ -743,6 +743,37 @@ export function AdminPortal() {
                 >
                   <FileSpreadsheet className="w-4 h-4" /> Other Depts Excel
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const extStudents = students.filter((s) => s.student.is_external_dept);
+                    if (extStudents.length === 0) return;
+                    exportToPDF(
+                      'REC_DTI_Other_Dept_Students',
+                      'Other-Department Students Directory',
+                      `Total: ${extStudents.length}`,
+                      [
+                        { header: 'Roll Number', key: 'roll' },
+                        { header: 'Student Name', key: 'name' },
+                        { header: 'Department', key: 'dept' },
+                        { header: 'Team ID', key: 'team_id' },
+                        { header: 'Team Name', key: 'team_name' },
+                        { header: 'Reviewer', key: 'reviewer' },
+                      ],
+                      extStudents.map((s) => ({
+                        roll: s.student.roll_number,
+                        name: s.student.student_name,
+                        dept: s.student.department,
+                        team_id: s.team?.final_team_id ?? s.team?.team_code ?? '—',
+                        team_name: s.team?.team_name ?? '—',
+                        reviewer: s.reviewer ? `${s.reviewer.faculty_name} (${s.reviewer.faculty_id})` : 'Unassigned',
+                      }))
+                    );
+                  }}
+                  className={BTN_SECONDARY}
+                >
+                  <Download className="w-4 h-4" /> Other Depts PDF
+                </button>
                 <button type="button" onClick={() => setCreateStuOpen(true)} className={BTN_PRIMARY}>
                   <Plus className="w-4 h-4" /> Add Student
                 </button>
@@ -2230,11 +2261,11 @@ export function AdminPortal() {
           <div className="flex flex-col gap-4">
             <div className="p-3.5 rounded-md bg-surface-canvas border border-outline-subtle flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="font-label text-body-sm font-bold text-on-surface">Individual Team Capacity</p>
-                <p className="font-body text-[12px] text-on-surface-muted">Applies only to {managingTeam.team.team_code}.</p>
+                <p className="font-label text-body-sm font-bold text-on-surface">Individual Team Capacity (IT + Optional Members)</p>
+                <p className="font-body text-[12px] text-on-surface-muted">Increase member limit specifically for {managingTeam.team.team_code}.</p>
               </div>
               <div className="flex items-center gap-2">
-                <input type="number" min={Math.max(1, managingTeam.members.length)} max={6} value={capacityInput} onChange={(e) => setCapacityInput(Number(e.target.value))} className="w-20 px-2.5 py-1 border border-outline rounded-md bg-surface font-mono text-center" />
+                <input type="number" min={Math.max(1, managingTeam.members.length)} max={10} value={capacityInput} onChange={(e) => setCapacityInput(Number(e.target.value))} className="w-20 px-2.5 py-1 border border-outline rounded-md bg-surface font-mono text-center" />
                 <button
                   type="button"
                   onClick={async () => {

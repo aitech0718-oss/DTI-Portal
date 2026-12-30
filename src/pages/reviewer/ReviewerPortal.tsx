@@ -162,6 +162,7 @@ export function ReviewerPortal() {
   const [marksTopTab, setMarksTopTab] = useState<'entry' | 'submissions' | 'remarks'>('entry');
   const [marksSubTab, setMarksSubTab] = useState<'enter' | 'history'>('enter');
   const [evalTeamSearch, setEvalTeamSearch] = useState('');
+  const [evalTeamShowAll, setEvalTeamShowAll] = useState(false);
   const [evalTeamId, setEvalTeamId] = useState('');
   const [evalStageId, setEvalStageId] = useState('');
   const [evalDrafts, setEvalDrafts] = useState<Record<string, { criteria: Record<string, string>; feedback: string }>>({});
@@ -1370,33 +1371,38 @@ export function ReviewerPortal() {
                 />
               ) : (
                 <>
-                  {/* 1. SELECT TEAM */}
+                  {/* 1. SELECT TEAM (Show max 3 + Show More + Search when >3 + Auto-scroll to Mark Entry) */}
                   <Card className="p-4 sm:p-5 flex flex-col gap-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-label text-[11px] uppercase tracking-[0.06em] text-on-surface-muted">
-                        1. Select Team
+                        1. Select Team ({filteredEvalTeams.length})
                       </span>
-                      {assignedTeams.length > 4 && (
-                        <div className="relative w-full sm:w-60">
+                      {assignedTeams.length > 3 && (
+                        <div className="relative w-full sm:w-64">
                           <Search className="w-3.5 h-3.5 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2" />
                           <input
                             type="search"
                             value={evalTeamSearch}
                             onChange={(e) => setEvalTeamSearch(e.target.value)}
-                            placeholder="Filter by Team ID or Team..."
-                            className={`${INPUT_CLS} pl-8 py-1 text-[12px]`}
+                            placeholder="Search Team ID or Team name..."
+                            className={`${INPUT_CLS} pl-8 py-1.5 text-[12px]`}
                           />
                         </div>
                       )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                      {filteredEvalTeams.map((t) => {
+                      {(evalTeamShowAll || evalTeamSearch.trim() ? filteredEvalTeams : filteredEvalTeams.slice(0, 3)).map((t) => {
                         const selected = t.team.id === evalTeamId;
                         return (
                           <button
                             key={t.team.id}
                             type="button"
-                            onClick={() => setEvalTeamId(t.team.id)}
+                            onClick={() => {
+                              setEvalTeamId(t.team.id);
+                              setTimeout(() => {
+                                document.getElementById('mark-entry-target')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                              }, 80);
+                            }}
                             className={`text-left rounded-2xl p-4 border-2 transition-all ${
                               selected
                                 ? 'border-primary bg-primary-container/50 shadow-sm'
@@ -1416,10 +1422,21 @@ export function ReviewerPortal() {
                         );
                       })}
                     </div>
+                    {!evalTeamSearch.trim() && filteredEvalTeams.length > 3 && (
+                      <div className="flex justify-center pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setEvalTeamShowAll((s) => !s)}
+                          className={BTN_OUTLINE}
+                        >
+                          {evalTeamShowAll ? 'Show Less' : `Show More (${filteredEvalTeams.length - 3} more)`}
+                        </button>
+                      </div>
+                    )}
                   </Card>
 
                   {/* Stage pills (published reviews only) */}
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div id="mark-entry-target" className="scroll-mt-20 flex flex-wrap items-center gap-2">
                     {publishedStages.map((s) => {
                       const active = s.id === evalStageId;
                       return (
@@ -1993,6 +2010,50 @@ export function ReviewerPortal() {
                   className={BTN_OUTLINE}
                 >
                   <FileSpreadsheet className="w-4 h-4" /> Other Depts Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const extStudents = assignedStudents.filter((s) => s.student.is_external_dept);
+                    if (extStudents.length === 0) return;
+                    const cols = [
+                      { header: 'Roll Number', key: 'roll' },
+                      { header: 'Student Name', key: 'name' },
+                      { header: 'Department', key: 'dept' },
+                      { header: 'Team ID', key: 'team_id' },
+                      ...criteria.map((c) => ({ header: c.label, key: c.key })),
+                      { header: 'Total', key: 'total' },
+                    ];
+                    const pdfRows = extStudents.map((s) => {
+                      const ev = s.team && activeStage
+                        ? db.evaluations.find((e) => e.team_id === s.team!.id && e.stage_id === activeStage.id) ?? null
+                        : null;
+                      const mk = ev
+                        ? db.evaluation_marks.find((m) => m.evaluation_id === ev.id && m.student_id === s.student.id) ?? null
+                        : null;
+                      const row: Record<string, unknown> = {
+                        roll: s.student.roll_number,
+                        name: s.student.student_name,
+                        dept: s.student.department,
+                        team_id: s.team?.final_team_id ?? s.team?.team_code ?? '—',
+                        total: mk ? `${mk.marks_obtained} / ${mk.max_marks}` : '—',
+                      };
+                      criteria.forEach((c) => {
+                        row[c.key] = mk?.criteria_scores?.[c.key] ?? '—';
+                      });
+                      return row;
+                    });
+                    exportToPDF(
+                      `REC_DTI_Other_Dept_Marks_${activeStage?.name.replace(/\s+/g, '_') ?? 'Review'}`,
+                      `Other-Department Marks — ${activeStage?.name ?? 'Review'}`,
+                      `Reviewer: ${myReviewer?.faculty_name ?? ''}`,
+                      cols,
+                      pdfRows
+                    );
+                  }}
+                  className={BTN_SECONDARY}
+                >
+                  <Download className="w-4 h-4" /> Other Depts PDF
                 </button>
                 <button type="button" onClick={() => exportOverview('excel')} className={BTN_OUTLINE}>
                   <FileSpreadsheet className="w-4 h-4" /> Excel
