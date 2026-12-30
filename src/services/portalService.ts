@@ -234,6 +234,8 @@ export async function fetchPortalDatabase(): Promise<PortalDatabase> {
     'project_verification_history',
     'maintenance_settings',
     'maintenance_allowed_users',
+    'other_dept_member_requests',
+    'paper_publications',
   ];
 
   // Auto-restore expired maintenance windows at DB level before reading
@@ -1165,23 +1167,195 @@ export async function adminRemoveStudentFromTeam(teamId: string, studentId: stri
 export async function adminUpdateStageConfig(
   stageId: string,
   payload: { name: string; subtitle: string; max_marks: number; default_deadline: string | null },
-  criteriaSplits?: Array<{ criterion_key: string; max_marks: number }>
+  criteriaSplits?: Array<{ criterion_key: string; label?: string; max_marks: number; display_order?: number }>
 ): Promise<void> {
   const { error } = await supabase.from('review_stages').update(payload).eq('id', stageId);
   if (error) throw new Error(error.message);
 
-  if (criteriaSplits && criteriaSplits.length > 0) {
+  if (criteriaSplits) {
     const sum = criteriaSplits.reduce((acc, c) => acc + Number(c.max_marks || 0), 0);
     if (sum > payload.max_marks) {
       throw new Error(`Sum of split-up marks (${sum}) cannot exceed stage max marks (${payload.max_marks}).`);
     }
-    for (const c of criteriaSplits) {
-      const { error: critErr } = await supabase
-        .from('evaluation_criteria')
-        .update({ max_marks: c.max_marks })
-        .eq('stage_id', stageId)
-        .eq('criterion_key', c.criterion_key);
-      if (critErr) throw new Error(critErr.message);
+    const { error: delErr } = await supabase.from('evaluation_criteria').delete().eq('stage_id', stageId);
+    if (delErr) throw new Error(delErr.message);
+
+    if (criteriaSplits.length > 0) {
+      const rows = criteriaSplits.map((c, idx) => ({
+        stage_id: stageId,
+        criterion_key: c.criterion_key.trim() || `criterion_${idx + 1}`,
+        label: (c.label ?? c.criterion_key).trim(),
+        max_marks: Number(c.max_marks || 0),
+        display_order: c.display_order ?? idx + 1,
+      }));
+      const { error: insErr } = await supabase.from('evaluation_criteria').insert(rows);
+      if (insErr) throw new Error(insErr.message);
+    }
+  }
+}
+
+export async function requestOtherDeptMember(payload: {
+  teamId: string;
+  studentName: string;
+  rollNumber: string;
+  department: string;
+  email?: string;
+  phone?: string;
+  semester?: number;
+  section?: string;
+}): Promise<string> {
+  const { data, error } = await supabase.rpc('request_other_dept_member', {
+    p_team_id: payload.teamId,
+    p_student_name: payload.studentName.trim(),
+    p_roll_number: payload.rollNumber.trim(),
+    p_department: payload.department.trim(),
+    p_email: payload.email?.trim() ?? '',
+    p_phone: payload.phone?.trim() ?? '',
+    p_semester: payload.semester ?? 6,
+    p_section: payload.section?.trim() ?? '',
+  });
+  if (error) throw new Error(error.message);
+  return String(data ?? '');
+}
+
+export async function reviewOtherDeptMemberRequest(
+  requestId: string,
+  status: 'approved' | 'rejected',
+  remarks = ''
+): Promise<void> {
+  if (status === 'rejected' && !remarks.trim()) {
+    throw new Error('Please enter remarks when rejecting an other-department member request.');
+  }
+  const { error } = await supabase.rpc('review_other_dept_member_request', {
+    p_request_id: requestId,
+    p_status: status,
+    p_remarks: remarks.trim(),
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function submitPaperPublication(
+  actor: AuthSession,
+  teamId: string,
+  payload: {
+    id?: string;
+    paper_title: string;
+    journal_or_conference: string;
+    publication_type: 'Journal' | 'Conference' | 'Book Chapter' | 'Patent' | 'Preprint';
+    publication_status: 'Submitted' | 'Under Review' | 'Accepted' | 'Published';
+    doi_or_link?: string;
+    published_date?: string | null;
+  }
+): Promise<void> {
+  if (!payload.paper_title.trim() || !payload.journal_or_conference.trim()) {
+    throw new Error('Paper Title and Journal / Conference Name are required.');
+  }
+  if (payload.id) {
+    const { error } = await supabase
+      .from('paper_publications')
+      .update({
+        paper_title: payload.paper_title.trim(),
+        journal_or_conference: payload.journal_or_conference.trim(),
+        publication_type: payload.publication_type,
+        publication_status: payload.publication_status,
+        doi_or_link: payload.doi_or_link?.trim() ?? '',
+        published_date: payload.published_date || null,
+        verification_status: 'pending_verification',
+        reviewer_remarks: '',
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', payload.id);
+    if (error) throw new Error(error.message);
+  } else {
+    const { error } = await supabase.from('paper_publications').insert({
+      team_id: teamId,
+      submitted_by: actor.auth_user_id,
+      paper_title: payload.paper_title.trim(),
+      journal_or_conference: payload.journal_or_conference.trim(),
+      publication_type: payload.publication_type,
+      publication_status: payload.publication_status,
+      doi_or_link: payload.doi_or_link?.trim() ?? '',
+      published_date: payload.published_date || null,
+      verification_status: 'pending_verification',
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  const { data: teamRow } = await supabase
+    .from('teams')
+    .select('team_name, final_team_id, team_code, assigned_reviewer_id')
+    .eq('id', teamId)
+    .maybeSingle();
+  if (teamRow?.assigned_reviewer_id) {
+    const { data: revRow } = await supabase
+      .from('reviewers')
+      .select('auth_user_id')
+      .eq('id', teamRow.assigned_reviewer_id)
+      .maybeSingle();
+    if (revRow?.auth_user_id) {
+      await supabase.from('notifications').insert({
+        user_id: revRow.auth_user_id,
+        title: 'Paper Publication Verification Request',
+        message: `Team ${teamRow.team_name} (${teamRow.final_team_id ?? teamRow.team_code}) submitted paper "${payload.paper_title.trim()}" for verification.`,
+        type: 'paper_publish',
+        target_view: 'teams',
+        target_record_id: teamId,
+      });
+    }
+  }
+}
+
+export async function reviewPaperPublication(
+  actor: AuthSession,
+  paperId: string,
+  teamId: string,
+  status: 'verified' | 'rejected',
+  remarks = ''
+): Promise<void> {
+  if (status === 'rejected' && !remarks.trim()) {
+    throw new Error('Please enter comments/remarks when rejecting a paper publication.');
+  }
+  const { data: paper, error } = await supabase
+    .from('paper_publications')
+    .update({
+      verification_status: status,
+      reviewer_remarks: remarks.trim(),
+      verified_by: actor.auth_user_id,
+      verified_at: status === 'verified' ? new Date().toISOString() : null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', paperId)
+    .select('paper_title')
+    .single();
+  if (error) throw new Error(error.message);
+
+  const { data: members } = await supabase
+    .from('team_members')
+    .select('student_id')
+    .eq('team_id', teamId)
+    .eq('is_active', true);
+  const stuIds = (members ?? []).map((m) => m.student_id);
+  if (stuIds.length > 0) {
+    const { data: stus } = await supabase
+      .from('students')
+      .select('auth_user_id')
+      .in('id', stuIds)
+      .not('auth_user_id', 'is', null);
+    const rows = (stus ?? [])
+      .filter((s) => s.auth_user_id)
+      .map((s) => ({
+        user_id: s.auth_user_id,
+        title: status === 'verified' ? 'Paper Publication Verified' : 'Paper Publication Rejected',
+        message:
+          status === 'verified'
+            ? `Your paper "${paper?.paper_title ?? ''}" was verified by ${actor.user.full_name}.`
+            : `Your paper "${paper?.paper_title ?? ''}" needs revision. Remarks: ${remarks.trim()}`,
+        type: status === 'verified' ? 'paper_verified' : 'paper_rejected',
+        target_view: 'my-project',
+        target_record_id: teamId,
+      }));
+    if (rows.length > 0) {
+      await supabase.from('notifications').insert(rows);
     }
   }
 }

@@ -18,6 +18,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Trash2,
   Unlock,
   User,
   UserCheck,
@@ -81,6 +82,7 @@ import {
   getSubmissionExportUrl,
   getSubmissionPreviewUrl,
   isFormationLocked,
+  reviewOtherDeptMemberRequest,
   reviewSubmission,
   saveAttendance,
   saveCommonReviewSchedule,
@@ -694,6 +696,46 @@ export function AdminPortal() {
             subtitle="Filtering preserves exact original Excel import order (source_order). Bulk import via scripts/import_dti_data.mjs."
             actions={
               <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const extStudents = students.filter((s) => s.student.is_external_dept);
+                    if (extStudents.length === 0) {
+                      notify('No other-department students added yet.', 'info');
+                      return;
+                    }
+                    exportToExcel(
+                      'REC_DTI_Other_Dept_Students',
+                      'Other Dept Students',
+                      [
+                        { header: 'Roll Number', key: 'roll' },
+                        { header: 'Student Name', key: 'name' },
+                        { header: 'Department', key: 'dept' },
+                        { header: 'Semester', key: 'sem' },
+                        { header: 'Section', key: 'sec' },
+                        { header: 'Email', key: 'email' },
+                        { header: 'Team ID', key: 'team_id' },
+                        { header: 'Team Name', key: 'team_name' },
+                        { header: 'Assigned Reviewer', key: 'reviewer' },
+                      ],
+                      extStudents.map((s) => ({
+                        roll: s.student.roll_number,
+                        name: s.student.student_name,
+                        dept: s.student.department,
+                        sem: s.student.semester,
+                        sec: s.student.section || '—',
+                        email: s.student.email,
+                        team_id: s.team?.final_team_id ?? s.team?.team_code ?? '—',
+                        team_name: s.team?.team_name ?? '—',
+                        reviewer: s.reviewer ? `${s.reviewer.faculty_name} (${s.reviewer.faculty_id})` : 'Unassigned',
+                      }))
+                    );
+                    notify(`Exported ${extStudents.length} other-department student(s) to Excel.`, 'success');
+                  }}
+                  className={BTN_OUTLINE}
+                >
+                  <FileSpreadsheet className="w-4 h-4" /> Other Depts Excel
+                </button>
                 <button type="button" onClick={() => setCreateStuOpen(true)} className={BTN_PRIMARY}>
                   <Plus className="w-4 h-4" /> Add Student
                 </button>
@@ -2215,6 +2257,52 @@ export function AdminPortal() {
                   </div>
                 </div>
               ))}
+              {(() => {
+                const extReqs = (db.other_dept_member_requests ?? []).filter((r) => r.team_id === managingTeam.team.id);
+                if (extReqs.length === 0) return null;
+                return (
+                  <div className="flex flex-col gap-2 pt-2">
+                    <p className="font-label text-[11px] uppercase text-primary">Other-Department Member Requests ({extReqs.length})</p>
+                    {extReqs.map((req) => (
+                      <div key={req.id} className="p-2.5 rounded-md bg-surface-canvas border border-outline-subtle flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-label text-body-sm font-bold text-on-surface">{req.student_name} ({req.roll_number})</p>
+                          <p className="font-body text-[11px] text-on-surface-muted">{req.department} • Sem {req.semester}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge tone={req.status === 'approved' ? 'success' : req.status === 'rejected' ? 'error' : 'warning'}>{req.status}</Badge>
+                          {req.status === 'pending' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await reviewOtherDeptMemberRequest(req.id, 'approved', 'Approved by Admin');
+                                  await refresh();
+                                  notify(`Approved ${req.student_name} (${req.department})!`, 'success');
+                                }}
+                                className="px-2.5 py-1 rounded-full bg-success text-on-success font-label text-[11px]"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await reviewOtherDeptMemberRequest(req.id, 'rejected', 'Rejected by Admin');
+                                  await refresh();
+                                  notify('Rejected other-department request.', 'info');
+                                }}
+                                className="px-2.5 py-1 rounded-full bg-error-container text-error font-label text-[11px]"
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
               <div className="flex gap-2">
                 <select value={addStudentId} onChange={(e) => setAddStudentId(e.target.value)} className={INPUT_CLS}>
                   <option value="">Add / transfer student into this team...</option>
@@ -2367,9 +2455,11 @@ export function AdminPortal() {
                       max_marks: editingStageModal.max_marks,
                       default_deadline: editingStageModal.default_deadline || null,
                     },
-                    editingStageModal.criteriaSplits.map((c) => ({
+                    editingStageModal.criteriaSplits.map((c, idx) => ({
                       criterion_key: c.key,
+                      label: c.label,
                       max_marks: Number(c.max_marks),
+                      display_order: idx + 1,
                     }))
                   );
                   setEditingStageModal(null);
@@ -2423,16 +2513,50 @@ export function AdminPortal() {
               </div>
 
               <div className="p-3.5 rounded-lg bg-surface-canvas border border-outline-subtle flex flex-col gap-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-label text-[11px] uppercase text-primary">Editable Marks Split-Up (All Reviewers)</span>
-                  <Badge tone={exceedsMax ? 'error' : 'success'} mono>
-                    Sum: {splitSum} / {editingStageModal.max_marks}
-                  </Badge>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-label text-[11px] uppercase text-primary">Editable Marks Split-Up (Add / Edit / Delete)</span>
+                  <div className="flex items-center gap-2">
+                    <Badge tone={exceedsMax ? 'error' : 'success'} mono>
+                      Sum: {splitSum} / {editingStageModal.max_marks}
+                    </Badge>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextIdx = editingStageModal.criteriaSplits.length + 1;
+                        setEditingStageModal({
+                          ...editingStageModal,
+                          criteriaSplits: [
+                            ...editingStageModal.criteriaSplits,
+                            {
+                              key: `criterion_${Date.now().toString(36)}_${nextIdx}`,
+                              label: `Criterion ${nextIdx}`,
+                              max_marks: 0,
+                            },
+                          ],
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-container text-primary font-label text-[11px] hover:bg-primary hover:text-on-primary transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add Split
+                    </button>
+                  </div>
                 </div>
                 <div className="divide-y divide-outline-subtle">
                   {editingStageModal.criteriaSplits.map((c, idx) => (
-                    <div key={c.key} className="flex items-center justify-between py-2 text-body-sm gap-3">
-                      <span className="text-on-surface font-medium">{c.label}</span>
+                    <div key={c.key} className="flex flex-wrap items-center justify-between py-2 text-body-sm gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={c.label}
+                        onChange={(e) => {
+                          const nextSplits = editingStageModal.criteriaSplits.map((item, i) =>
+                            i === idx ? { ...item, label: e.target.value } : item
+                          );
+                          setEditingStageModal({ ...editingStageModal, criteriaSplits: nextSplits });
+                        }}
+                        placeholder="Criterion name"
+                        className="flex-1 min-w-[140px] px-2.5 py-1 rounded-md border border-outline bg-surface font-body text-body-sm focus:border-primary focus:outline-none"
+                      />
                       <div className="flex items-center gap-1.5">
                         <input
                           type="number"
@@ -2450,6 +2574,21 @@ export function AdminPortal() {
                           className="w-20 px-2.5 py-1 text-right rounded-md border border-outline bg-surface font-mono text-mono-sm focus:border-primary focus:outline-none"
                         />
                         <span className="font-mono text-[11px] text-on-surface-muted">marks</span>
+                        {editingStageModal.criteriaSplits.length > 1 && (
+                          <button
+                            type="button"
+                            aria-label="Delete split"
+                            onClick={() => {
+                              setEditingStageModal({
+                                ...editingStageModal,
+                                criteriaSplits: editingStageModal.criteriaSplits.filter((_, i) => i !== idx),
+                              });
+                            }}
+                            className="p-1.5 rounded-md text-error hover:bg-error-container transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}

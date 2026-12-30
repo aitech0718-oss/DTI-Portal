@@ -13,6 +13,7 @@ import {
   GraduationCap,
   HelpCircle,
   LayoutGrid,
+  Plus,
   Search,
   User,
   UserCheck,
@@ -50,7 +51,7 @@ import {
   resolveSubmissionForExport,
 } from '../../lib/exportUtils';
 import { getCriteriaForStage } from '../../lib/reviewCriteria';
-import { getEnrichedReviewers, getEnrichedStudents, getEnrichedTeams, getSubmissionExportUrl } from '../../services/portalService';
+import { getEnrichedReviewers, getEnrichedStudents, getEnrichedTeams, getSubmissionExportUrl, saveCommonReviewSchedule } from '../../services/portalService';
 import type { EnrichedTeam, NotificationItem } from '../../types/portal';
 
 const COORDINATOR_NAV: NavItem[] = [
@@ -69,7 +70,7 @@ const COORDINATOR_NAV: NavItem[] = [
 const PAGE_SIZE = 12;
 
 export function CoordinatorPortal() {
-  const { session, db, notify, openPdfPreview } = usePortal();
+  const { session, db, refresh, notify, openPdfPreview } = usePortal();
   const [activeView, setActiveView] = usePersistedView('coordinator', 'dashboard');
   const [focusedTicketId, setFocusedTicketId] = useState<string | null>(null);
 
@@ -98,6 +99,20 @@ export function CoordinatorPortal() {
   const [subStatusFilter, setSubStatusFilter] = useState('ALL');
   const [subViewMode, setSubViewMode] = useViewMode('coord_submissions', 'card');
   const [exportingDocs, setExportingDocs] = useState<string | null>(null);
+
+  // Coordinator Review Schedule Modal state
+  const [schModal, setSchModal] = useState<{
+    reviewerId: string;
+    reviewerName: string;
+    stageId: string;
+    stageName: string;
+    date: string;
+    startTime: string;
+    endTime: string;
+    venue: string;
+    instructions: string;
+  } | null>(null);
+  const [savingSch, setSavingSch] = useState(false);
 
   const students = useMemo(() => (db ? getEnrichedStudents(db) : []), [db]);
   const reviewers = useMemo(() => (db ? getEnrichedReviewers(db) : []), [db]);
@@ -270,6 +285,46 @@ export function CoordinatorPortal() {
                     <option key={r.reviewer.id} value={r.reviewer.id}>{r.reviewer.faculty_id} — {r.reviewer.faculty_name}</option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const extStudents = students.filter((s) => s.student.is_external_dept);
+                    if (extStudents.length === 0) {
+                      notify('No other-department students added yet.', 'info');
+                      return;
+                    }
+                    exportToExcel(
+                      'REC_DTI_Other_Dept_Students',
+                      'Other Dept Students',
+                      [
+                        { header: 'Roll Number', key: 'roll' },
+                        { header: 'Student Name', key: 'name' },
+                        { header: 'Department', key: 'dept' },
+                        { header: 'Semester', key: 'sem' },
+                        { header: 'Section', key: 'sec' },
+                        { header: 'Email', key: 'email' },
+                        { header: 'Team ID', key: 'team_id' },
+                        { header: 'Team Name', key: 'team_name' },
+                        { header: 'Assigned Reviewer', key: 'reviewer' },
+                      ],
+                      extStudents.map((s) => ({
+                        roll: s.student.roll_number,
+                        name: s.student.student_name,
+                        dept: s.student.department,
+                        sem: s.student.semester,
+                        sec: s.student.section || '—',
+                        email: s.student.email,
+                        team_id: s.team?.final_team_id ?? s.team?.team_code ?? '—',
+                        team_name: s.team?.team_name ?? '—',
+                        reviewer: s.reviewer ? `${s.reviewer.faculty_name} (${s.reviewer.faculty_id})` : 'Unassigned',
+                      }))
+                    );
+                    notify(`Exported ${extStudents.length} other-department student(s) to Excel.`, 'success');
+                  }}
+                  className={BTN_OUTLINE}
+                >
+                  <FileSpreadsheet className="w-4 h-4" /> Other Depts Excel
+                </button>
               </>
             }
           />
@@ -395,49 +450,87 @@ export function CoordinatorPortal() {
         </div>
       )}
 
-      {/* ==================== REVIEW SCHEDULES ==================== */}
+      {/* ==================== REVIEW SCHEDULES (Coordinator Can Schedule & Publish) ==================== */}
       {activeView === 'schedules' && (
         <div className="flex flex-col gap-4">
-          <SectionHeader eyebrow="All Reviewers" title="Reviewer-Wise Schedules" />
-          <Card className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead className="bg-surface-canvas border-b border-outline-subtle">
-                <tr>
-                  <th className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">Reviewer</th>
-                  {stages.map((s) => (
-                    <th key={s.id} className="px-4 py-2.5 font-label text-[11px] uppercase text-on-surface-muted">{s.name}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline-subtle">
-                {reviewers.map((r) => (
-                  <tr key={r.reviewer.id}>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <p className="font-label text-body-sm font-bold text-on-surface">{r.reviewer.faculty_name}</p>
-                      <p className="font-mono text-[11px] text-primary">{r.reviewer.faculty_id}</p>
-                    </td>
-                    {stages.map((stg) => {
-                      const sch = db.review_schedules.find((s) => s.reviewer_id === r.reviewer.id && s.stage_id === stg.id);
-                      return (
-                        <td key={stg.id} className="px-4 py-3 align-top">
-                          {sch ? (
-                            <div className="flex flex-col gap-1">
+          <SectionHeader
+            eyebrow="Coordinator Review Governance"
+            title="Reviewer-Wise Schedules"
+            subtitle="Schedule, update, or publish review windows for any assigned faculty reviewer."
+          />
+          <div className="grid grid-cols-1 gap-4">
+            {reviewers.map((r) => (
+              <Card key={r.reviewer.id} className="p-4 sm:p-5 flex flex-col gap-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-outline-subtle">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-headline text-title-md text-on-surface">{r.reviewer.faculty_name}</h2>
+                      <Badge tone="primary" mono>{r.reviewer.faculty_id}</Badge>
+                    </div>
+                    <p className="font-body text-[12px] text-on-surface-muted mt-0.5">
+                      {r.assignedStudentsCount} student(s) • {r.assignedTeams.length} team(s)
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {stages.map((stg) => {
+                    const sch = db.review_schedules.find((s) => s.reviewer_id === r.reviewer.id && s.stage_id === stg.id);
+                    return (
+                      <div
+                        key={stg.id}
+                        className="p-3.5 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col justify-between gap-2.5"
+                      >
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-label text-body-sm font-bold text-primary">{stg.name}</span>
+                            {sch ? (
                               <Badge tone={sch.status === 'published' ? 'success' : 'warning'}>{sch.status}</Badge>
-                              <span className="font-mono text-[11px] tabular-nums">{formatDate(sch.scheduled_date)}</span>
-                              <span className="font-body text-[11px] text-on-surface-muted">{sch.start_time} – {sch.end_time}</span>
-                              <span className="font-body text-[11px] text-primary">{sch.venue}</span>
-                            </div>
+                            ) : (
+                              <Badge tone="neutral">Unscheduled</Badge>
+                            )}
+                          </div>
+                          {sch ? (
+                            <>
+                              <p className="font-mono text-[12px] text-on-surface font-semibold mt-1 tabular-nums">
+                                {formatDate(sch.scheduled_date)}
+                              </p>
+                              <p className="font-body text-[11px] text-on-surface-muted">
+                                {sch.start_time} – {sch.end_time}
+                              </p>
+                              <p className="font-body text-[11px] text-primary truncate">{sch.venue}</p>
+                            </>
                           ) : (
-                            <span className="font-body text-[11px] text-on-surface-muted">Not scheduled</span>
+                            <p className="font-body text-[11px] text-on-surface-muted mt-1">
+                              No review date assigned yet.
+                            </p>
                           )}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Card>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSchModal({
+                              reviewerId: r.reviewer.id,
+                              reviewerName: r.reviewer.faculty_name,
+                              stageId: stg.id,
+                              stageName: stg.name,
+                              date: sch?.scheduled_date ?? new Date().toISOString().slice(0, 10),
+                              startTime: sch?.start_time ?? '09:00 AM',
+                              endTime: sch?.end_time ?? '12:00 PM',
+                              venue: sch?.venue ?? 'Design Thinking Lab',
+                              instructions: sch?.instructions ?? '',
+                            })
+                          }
+                          className={sch ? BTN_OUTLINE : BTN_PRIMARY}
+                        >
+                          <Plus className="w-3.5 h-3.5" /> {sch ? 'Edit Schedule' : 'Schedule'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </Card>
+            ))}
+          </div>
         </div>
       )}
 
@@ -1000,14 +1093,133 @@ export function CoordinatorPortal() {
             )}
             <div className="flex flex-col gap-2">
               {viewingTeam.members.map((m) => (
-                <div key={m.student.id} className="p-3 rounded-md bg-surface-canvas border border-outline-subtle flex items-center justify-between">
-                  <div>
-                    <p className="font-label text-body-sm font-bold text-on-surface">{m.student.student_name}</p>
-                    <p className="font-mono text-[11px] text-primary">{m.student.roll_number} • {m.student.email}</p>
+                <div key={m.student.id} className="p-3 rounded-md bg-surface-canvas border border-outline-subtle flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="font-label text-body-sm font-bold text-on-surface">{m.student.student_name}</p>
+                      {m.student.is_external_dept && <Badge tone="warning">{m.student.department}</Badge>}
+                    </div>
+                    <p className="font-mono text-[11px] text-primary break-all mt-0.5">{m.student.roll_number} • {m.student.email}</p>
                   </div>
-                  <Badge tone={m.membership.is_leader ? 'primary' : 'neutral'}>{m.membership.is_leader ? 'Leader' : 'Member'}</Badge>
+                  <Badge tone={m.membership.is_leader ? 'primary' : 'neutral'} className="shrink-0">{m.membership.is_leader ? 'Leader' : 'Member'}</Badge>
                 </div>
               ))}
+            </div>
+            {(() => {
+              const teamPapers = (db.paper_publications ?? []).filter((p) => p.team_id === viewingTeam.team.id);
+              if (teamPapers.length === 0) return null;
+              return (
+                <div className="flex flex-col gap-2 pt-2 border-t border-outline-subtle">
+                  <p className="font-label text-[11px] uppercase text-primary">Paper Publications ({teamPapers.length})</p>
+                  {teamPapers.map((p) => (
+                    <div key={p.id} className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-label text-body-sm font-bold text-on-surface">{p.paper_title}</span>
+                        <Badge tone={p.verification_status === 'verified' ? 'success' : p.verification_status === 'rejected' ? 'error' : 'warning'}>
+                          {p.verification_status === 'verified' ? 'Verified' : p.verification_status === 'rejected' ? 'Rejected' : 'Pending'}
+                        </Badge>
+                      </div>
+                      <p className="font-body text-[12px] text-on-surface-muted">{p.journal_or_conference} • {p.publication_type} ({p.publication_status})</p>
+                      {p.doi_or_link && <p className="font-mono text-[11px] text-primary break-all">{p.doi_or_link}</p>}
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+          </div>
+        )}
+      </Modal>
+
+      {/* Coordinator Schedule Modal */}
+      <Modal
+        open={Boolean(schModal)}
+        onClose={() => setSchModal(null)}
+        title={schModal ? `${schModal.stageName} — ${schModal.reviewerName}` : 'Schedule Review'}
+        subtitle="Set review date, time window, and venue, then save as draft or publish."
+      >
+        {schModal && (
+          <div className="flex flex-col gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[11px] uppercase text-on-surface-muted">Scheduled Date</span>
+              <input type="date" value={schModal.date} onChange={(e) => setSchModal({ ...schModal, date: e.target.value })} className={INPUT_CLS} />
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] uppercase text-on-surface-muted">Start Time</span>
+                <input value={schModal.startTime} onChange={(e) => setSchModal({ ...schModal, startTime: e.target.value })} className={INPUT_CLS} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] uppercase text-on-surface-muted">End Time</span>
+                <input value={schModal.endTime} onChange={(e) => setSchModal({ ...schModal, endTime: e.target.value })} className={INPUT_CLS} />
+              </label>
+            </div>
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[11px] uppercase text-on-surface-muted">Venue</span>
+              <input value={schModal.venue} onChange={(e) => setSchModal({ ...schModal, venue: e.target.value })} className={INPUT_CLS} />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[11px] uppercase text-on-surface-muted">Instructions</span>
+              <textarea rows={2} value={schModal.instructions} onChange={(e) => setSchModal({ ...schModal, instructions: e.target.value })} className={INPUT_CLS} placeholder="Optional instructions..." />
+            </label>
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={savingSch}
+                onClick={async () => {
+                  setSavingSch(true);
+                  try {
+                    await saveCommonReviewSchedule(session, db, {
+                      reviewerId: schModal.reviewerId,
+                      stageId: schModal.stageId,
+                      scheduledDate: schModal.date,
+                      startTime: schModal.startTime,
+                      endTime: schModal.endTime,
+                      venue: schModal.venue,
+                      instructions: schModal.instructions,
+                      publish: false,
+                    });
+                    setSchModal(null);
+                    await refresh();
+                    notify('Schedule saved as draft.', 'success');
+                  } catch (err) {
+                    notify(err instanceof Error ? err.message : 'Failed.', 'error');
+                  } finally {
+                    setSavingSch(false);
+                  }
+                }}
+                className={BTN_OUTLINE}
+              >
+                Save Draft
+              </button>
+              <button
+                type="button"
+                disabled={savingSch}
+                onClick={async () => {
+                  setSavingSch(true);
+                  try {
+                    await saveCommonReviewSchedule(session, db, {
+                      reviewerId: schModal.reviewerId,
+                      stageId: schModal.stageId,
+                      scheduledDate: schModal.date,
+                      startTime: schModal.startTime,
+                      endTime: schModal.endTime,
+                      venue: schModal.venue,
+                      instructions: schModal.instructions,
+                      publish: true,
+                    });
+                    setSchModal(null);
+                    await refresh();
+                    notify('Review schedule published & students notified!', 'success');
+                  } catch (err) {
+                    notify(err instanceof Error ? err.message : 'Failed.', 'error');
+                  } finally {
+                    setSavingSch(false);
+                  }
+                }}
+                className={BTN_PRIMARY}
+              >
+                Publish Schedule
+              </button>
             </div>
           </div>
         )}

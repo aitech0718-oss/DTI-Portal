@@ -65,8 +65,10 @@ import {
   isFormationLocked,
   joinTeamByCode,
   replaceReviewPdf,
+  requestOtherDeptMember,
   respondTeamInvite,
   sendTeamInvite,
+  submitPaperPublication,
   updateProjectDetails,
   updateTaskStatus,
   uploadReviewPdf,
@@ -142,6 +144,27 @@ export function StudentPortal() {
   const [inviteSearch, setInviteSearch] = useState('');
   const [sendingInviteId, setSendingInviteId] = useState<string | null>(null);
   const [respondingInviteId, setRespondingInviteId] = useState<string | null>(null);
+
+  // Other-department member request state (max 2 optional)
+  const [extName, setExtName] = useState('');
+  const [extRoll, setExtRoll] = useState('');
+  const [extDept, setExtDept] = useState('');
+  const [extEmail, setExtEmail] = useState('');
+  const [extPhone, setExtPhone] = useState('');
+  const [extSem, setExtSem] = useState(6);
+  const [extSec, setExtSec] = useState('');
+  const [requestingExt, setRequestingExt] = useState(false);
+
+  // Paper Publication state
+  const [paperModalOpen, setPaperModalOpen] = useState(false);
+  const [editingPaperId, setEditingPaperId] = useState<string | null>(null);
+  const [paperTitle, setPaperTitle] = useState('');
+  const [paperVenue, setPaperVenue] = useState('');
+  const [paperType, setPaperType] = useState<'Journal' | 'Conference' | 'Book Chapter' | 'Patent' | 'Preprint'>('Conference');
+  const [paperStatus, setPaperStatus] = useState<'Submitted' | 'Under Review' | 'Accepted' | 'Published'>('Submitted');
+  const [paperDoi, setPaperDoi] = useState('');
+  const [paperDate, setPaperDate] = useState('');
+  const [savingPaper, setSavingPaper] = useState(false);
 
   const myStudent = session?.student ?? null;
 
@@ -956,6 +979,105 @@ export function StudentPortal() {
                 )}
               </Card>
             )}
+
+            {/* Other-Department Student Request (Optional, Max 2) */}
+            {(() => {
+              const myExtRequests = (db.other_dept_member_requests ?? []).filter(
+                (r) => r.team_id === myTeamData.team.id
+              );
+              const approvedExtCount = myTeamData.members.filter((m) => m.student.is_external_dept).length;
+              return (
+                <Card className="p-5 flex flex-col gap-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-label text-[10px] uppercase tracking-wider text-primary">Interdisciplinary Option</p>
+                      <h2 className="font-headline text-title-md text-on-surface">
+                        Other-Department Members ({approvedExtCount} / 2 Optional)
+                      </h2>
+                      <p className="font-body text-[12px] text-on-surface-muted mt-0.5">
+                        2 IT students (1 Leader + 1 Member) are mandatory. You may optionally request up to 2 students from other departments (approved by your Reviewer / Admin).
+                      </p>
+                    </div>
+                    <Badge tone="neutral">{approvedExtCount}/2 Added</Badge>
+                  </div>
+
+                  {myExtRequests.length > 0 && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {myExtRequests.map((req) => (
+                        <div key={req.id} className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-label text-body-sm font-bold text-on-surface">{req.student_name}</span>
+                            <Badge tone={req.status === 'approved' ? 'success' : req.status === 'rejected' ? 'error' : 'warning'}>
+                              {req.status}
+                            </Badge>
+                          </div>
+                          <p className="font-mono text-[11px] text-primary">{req.roll_number} • {req.department}</p>
+                          {(req.email || req.phone) && (
+                            <p className="font-body text-[11px] text-on-surface-muted break-all">
+                              {[req.email, req.phone].filter(Boolean).join(' • ')}
+                            </p>
+                          )}
+                          {req.reviewer_remarks && (
+                            <p className="font-body text-[11px] text-on-surface">
+                              <strong>Remarks:</strong> {req.reviewer_remarks}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {myMembership?.is_leader && approvedExtCount < 2 && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        setRequestingExt(true);
+                        try {
+                          await requestOtherDeptMember({
+                            teamId: myTeamData.team.id,
+                            studentName: extName,
+                            rollNumber: extRoll,
+                            department: extDept,
+                            email: extEmail,
+                            phone: extPhone,
+                            semester: extSem,
+                            section: extSec,
+                          });
+                          setExtName('');
+                          setExtRoll('');
+                          setExtDept('');
+                          setExtEmail('');
+                          setExtPhone('');
+                          setExtSec('');
+                          await refresh();
+                          notify('Other-department student request sent to your reviewer!', 'success');
+                        } catch (err) {
+                          notify(err instanceof Error ? err.message : 'Request failed.', 'error');
+                        } finally {
+                          setRequestingExt(false);
+                        }
+                      }}
+                      className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2 border-t border-outline-subtle"
+                    >
+                      <input required value={extName} onChange={(e) => setExtName(e.target.value)} placeholder="Student Full Name *" className={INPUT_CLS} />
+                      <input required value={extRoll} onChange={(e) => setExtRoll(e.target.value)} placeholder="Roll Number *" className={INPUT_CLS} />
+                      <input required value={extDept} onChange={(e) => setExtDept(e.target.value)} placeholder="Department (e.g., CSE, ECE, AIDS) *" className={INPUT_CLS} />
+                      <input type="email" required value={extEmail} onChange={(e) => setExtEmail(e.target.value)} placeholder="Institutional Email *" className={INPUT_CLS} />
+                      <input required value={extPhone} onChange={(e) => setExtPhone(e.target.value)} placeholder="Mobile Number *" className={INPUT_CLS} />
+                      <div className="flex gap-2">
+                        <input type="number" min={1} max={8} value={extSem} onChange={(e) => setExtSem(Number(e.target.value))} placeholder="Sem" className={`${INPUT_CLS} w-20`} />
+                        <input value={extSec} onChange={(e) => setExtSec(e.target.value)} placeholder="Section" className={INPUT_CLS} />
+                      </div>
+                      <div className="sm:col-span-2 lg:col-span-3 flex justify-end">
+                        <button type="submit" disabled={requestingExt} className={BTN_PRIMARY}>
+                          <UserPlus className="w-4 h-4" /> {requestingExt ? 'Sending Request...' : 'Request Other-Dept Student to Reviewer'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </Card>
+              );
+            })()}
           </div>
         ) : (
           <div className="flex flex-col gap-4">
@@ -1298,6 +1420,86 @@ export function StudentPortal() {
                 </Card>
               );
             })()}
+            {(() => {
+              const myPapers = (db.paper_publications ?? []).filter((p) => p.team_id === myTeamData.team.id);
+              return (
+                <Card className="p-5 flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-label text-[10px] uppercase tracking-wider text-primary">Research Deliverable</p>
+                      <h2 className="font-headline text-title-md text-on-surface">Paper Publication</h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingPaperId(null);
+                        setPaperTitle('');
+                        setPaperVenue('');
+                        setPaperType('Conference');
+                        setPaperStatus('Submitted');
+                        setPaperDoi('');
+                        setPaperDate('');
+                        setPaperModalOpen(true);
+                      }}
+                      className={BTN_PRIMARY}
+                    >
+                      <PlusCircle className="w-4 h-4" /> Add Paper Publication
+                    </button>
+                  </div>
+                  {myPapers.length === 0 ? (
+                    <p className="font-body text-body-sm text-on-surface-muted">
+                      No paper publication submitted yet. Add your conference/journal paper details for reviewer verification.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {myPapers.map((p) => (
+                        <div key={p.id} className="p-3.5 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge tone="primary">{p.publication_type}</Badge>
+                              <Badge tone="neutral">{p.publication_status}</Badge>
+                            </div>
+                            <Badge tone={p.verification_status === 'verified' ? 'success' : p.verification_status === 'rejected' ? 'error' : 'warning'}>
+                              {p.verification_status === 'verified' ? 'Verified by Reviewer' : p.verification_status === 'rejected' ? 'Revision Requested' : 'Pending Verification'}
+                            </Badge>
+                          </div>
+                          <p className="font-headline text-title-md text-on-surface">{p.paper_title}</p>
+                          <p className="font-body text-[12px] text-on-surface-muted">{p.journal_or_conference}</p>
+                          {p.doi_or_link && (
+                            <p className="font-mono text-[11px] text-primary break-all">{p.doi_or_link}</p>
+                          )}
+                          {p.reviewer_remarks && (
+                            <p className="font-body text-[12px] text-on-surface bg-white px-2.5 py-1.5 rounded-lg border border-outline-subtle">
+                              <strong>Reviewer Remarks:</strong> {p.reviewer_remarks}
+                            </p>
+                          )}
+                          {p.verification_status !== 'verified' && (
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingPaperId(p.id);
+                                  setPaperTitle(p.paper_title);
+                                  setPaperVenue(p.journal_or_conference);
+                                  setPaperType(p.publication_type);
+                                  setPaperStatus(p.publication_status);
+                                  setPaperDoi(p.doi_or_link);
+                                  setPaperDate(p.published_date ?? '');
+                                  setPaperModalOpen(true);
+                                }}
+                                className={BTN_OUTLINE}
+                              >
+                                <Edit3 className="w-3.5 h-3.5" /> Edit / Resubmit
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </Card>
+              );
+            })()}
           </div>
         ) : myMembership?.is_leader && !myTeamData.team.is_finalized ? (
           <EmptyState
@@ -1409,11 +1611,11 @@ export function StudentPortal() {
                   {myMark ? (
                     <CriteriaScoreBreakdown stage={stage} criteriaScores={myMark.criteria_scores} total={Number(myMark.marks_obtained)} maxMarks={Number(myMark.max_marks)} />
                   ) : (
-                    <div className="flex items-center justify-between p-3 rounded-md bg-surface-canvas border border-outline-subtle">
-                      <span className="text-body-sm text-on-surface-muted">
+                    <div className="flex items-center justify-between gap-3 p-3 rounded-md bg-surface-canvas border border-outline-subtle">
+                      <span className="text-body-sm text-on-surface-muted min-w-0">
                         {evaluation?.status === 'draft' ? 'Marks entered by reviewer (awaiting publish)' : 'Maximum Marks'}
                       </span>
-                      <span className="font-mono text-mono-md">— / {getStageMaxMarks(stage)}</span>
+                      <span className="font-mono text-mono-md shrink-0 whitespace-nowrap">— / {getStageMaxMarks(stage)}</span>
                     </div>
                   )}
                   {myMark?.feedback && <p className="text-body-sm text-on-surface-muted"><strong className="text-on-surface">Feedback:</strong> {myMark.feedback}</p>}
@@ -1442,7 +1644,7 @@ export function StudentPortal() {
                             <p className="font-mono text-[12px] text-primary font-medium truncate mt-0.5">{existing.file_name}</p>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+                        <div className="w-full flex flex-wrap items-center justify-start sm:justify-end gap-2">
                           {existing ? (
                             <>
                               <Badge tone={existing.status === 'verified' ? 'success' : existing.status === 'resubmission_requested' ? 'error' : 'warning'}>
@@ -1781,6 +1983,68 @@ export function StudentPortal() {
           </div>
         </form>
       </Modal>
+      <Modal
+        open={paperModalOpen}
+        onClose={() => setPaperModalOpen(false)}
+        title={editingPaperId ? 'Update Paper Publication' : 'Submit Paper Publication'}
+        subtitle={`Team: ${myTeamData?.team.team_name ?? ''}`}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!myTeamData) return;
+            setSavingPaper(true);
+            try {
+              await submitPaperPublication(session, myTeamData.team.id, {
+                id: editingPaperId ?? undefined,
+                paper_title: paperTitle,
+                journal_or_conference: paperVenue,
+                publication_type: paperType,
+                publication_status: paperStatus,
+                doi_or_link: paperDoi,
+                published_date: paperDate || null,
+              });
+              setPaperModalOpen(false);
+              await refresh();
+              notify('Paper publication submitted for reviewer verification!', 'success');
+            } catch (err) {
+              notify(err instanceof Error ? err.message : 'Unable to save paper publication.', 'error');
+            } finally {
+              setSavingPaper(false);
+            }
+          }}
+          className="flex flex-col gap-3"
+        >
+          <input required value={paperTitle} onChange={(e) => setPaperTitle(e.target.value)} placeholder="Paper Title *" className={INPUT_CLS} />
+          <input required value={paperVenue} onChange={(e) => setPaperVenue(e.target.value)} placeholder="Journal / Conference Name *" className={INPUT_CLS} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <select value={paperType} onChange={(e) => setPaperType(e.target.value as typeof paperType)} className={INPUT_CLS}>
+              <option value="Conference">Conference</option>
+              <option value="Journal">Journal</option>
+              <option value="Book Chapter">Book Chapter</option>
+              <option value="Patent">Patent</option>
+              <option value="Preprint">Preprint</option>
+            </select>
+            <select value={paperStatus} onChange={(e) => setPaperStatus(e.target.value as typeof paperStatus)} className={INPUT_CLS}>
+              <option value="Submitted">Submitted</option>
+              <option value="Under Review">Under Review</option>
+              <option value="Accepted">Accepted</option>
+              <option value="Published">Published</option>
+            </select>
+          </div>
+          <input value={paperDoi} onChange={(e) => setPaperDoi(e.target.value)} placeholder="DOI / Publication Link (optional)" className={INPUT_CLS} />
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-[11px] uppercase text-on-surface-muted">Published / Expected Date</span>
+            <input type="date" value={paperDate} onChange={(e) => setPaperDate(e.target.value)} className={INPUT_CLS} />
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setPaperModalOpen(false)} className={BTN_OUTLINE}>Cancel</button>
+            <button type="submit" disabled={savingPaper} className={BTN_PRIMARY}>
+              {savingPaper ? 'Submitting...' : 'Submit for Verification'}
+            </button>
+          </div>
+        </form>
+      </Modal>
       <ConfirmDialog
         open={confirmFinalizeOpen}
         title="Finalize Team Membership?"
@@ -1795,6 +2059,68 @@ export function StudentPortal() {
           <p>• Project creation will immediately unlock for the Team Leader.</p>
         </div>
       </ConfirmDialog>
+      <Modal
+        open={paperModalOpen}
+        onClose={() => setPaperModalOpen(false)}
+        title={editingPaperId ? 'Update Paper Publication' : 'Submit Paper Publication'}
+        subtitle={`Team: ${myTeamData?.team.team_name ?? ''}`}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!myTeamData) return;
+            setSavingPaper(true);
+            try {
+              await submitPaperPublication(session, myTeamData.team.id, {
+                id: editingPaperId ?? undefined,
+                paper_title: paperTitle,
+                journal_or_conference: paperVenue,
+                publication_type: paperType,
+                publication_status: paperStatus,
+                doi_or_link: paperDoi,
+                published_date: paperDate || null,
+              });
+              setPaperModalOpen(false);
+              await refresh();
+              notify('Paper publication submitted for reviewer verification!', 'success');
+            } catch (err) {
+              notify(err instanceof Error ? err.message : 'Unable to save paper publication.', 'error');
+            } finally {
+              setSavingPaper(false);
+            }
+          }}
+          className="flex flex-col gap-3"
+        >
+          <input required value={paperTitle} onChange={(e) => setPaperTitle(e.target.value)} placeholder="Paper Title *" className={INPUT_CLS} />
+          <input required value={paperVenue} onChange={(e) => setPaperVenue(e.target.value)} placeholder="Journal / Conference Name *" className={INPUT_CLS} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <select value={paperType} onChange={(e) => setPaperType(e.target.value as typeof paperType)} className={INPUT_CLS}>
+              <option value="Conference">Conference</option>
+              <option value="Journal">Journal</option>
+              <option value="Book Chapter">Book Chapter</option>
+              <option value="Patent">Patent</option>
+              <option value="Preprint">Preprint</option>
+            </select>
+            <select value={paperStatus} onChange={(e) => setPaperStatus(e.target.value as typeof paperStatus)} className={INPUT_CLS}>
+              <option value="Submitted">Submitted</option>
+              <option value="Under Review">Under Review</option>
+              <option value="Accepted">Accepted</option>
+              <option value="Published">Published</option>
+            </select>
+          </div>
+          <input value={paperDoi} onChange={(e) => setPaperDoi(e.target.value)} placeholder="DOI / Publication Link (optional)" className={INPUT_CLS} />
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-[11px] uppercase text-on-surface-muted">Published / Expected Date</span>
+            <input type="date" value={paperDate} onChange={(e) => setPaperDate(e.target.value)} className={INPUT_CLS} />
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setPaperModalOpen(false)} className={BTN_OUTLINE}>Cancel</button>
+            <button type="submit" disabled={savingPaper} className={BTN_PRIMARY}>
+              {savingPaper ? 'Submitting...' : 'Submit for Verification'}
+            </button>
+          </div>
+        </form>
+      </Modal>
       <ConfirmDialog
         open={Boolean(pendingReplace)}
         title="Replace Uploaded PDF?"
@@ -1807,6 +2133,68 @@ export function StudentPortal() {
           The previous file will be removed and the new PDF will be submitted for reviewer verification.
         </p>
       </ConfirmDialog>
+      <Modal
+        open={paperModalOpen}
+        onClose={() => setPaperModalOpen(false)}
+        title={editingPaperId ? 'Update Paper Publication' : 'Submit Paper Publication'}
+        subtitle={`Team: ${myTeamData?.team.team_name ?? ''}`}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!myTeamData) return;
+            setSavingPaper(true);
+            try {
+              await submitPaperPublication(session, myTeamData.team.id, {
+                id: editingPaperId ?? undefined,
+                paper_title: paperTitle,
+                journal_or_conference: paperVenue,
+                publication_type: paperType,
+                publication_status: paperStatus,
+                doi_or_link: paperDoi,
+                published_date: paperDate || null,
+              });
+              setPaperModalOpen(false);
+              await refresh();
+              notify('Paper publication submitted for reviewer verification!', 'success');
+            } catch (err) {
+              notify(err instanceof Error ? err.message : 'Unable to save paper publication.', 'error');
+            } finally {
+              setSavingPaper(false);
+            }
+          }}
+          className="flex flex-col gap-3"
+        >
+          <input required value={paperTitle} onChange={(e) => setPaperTitle(e.target.value)} placeholder="Paper Title *" className={INPUT_CLS} />
+          <input required value={paperVenue} onChange={(e) => setPaperVenue(e.target.value)} placeholder="Journal / Conference Name *" className={INPUT_CLS} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <select value={paperType} onChange={(e) => setPaperType(e.target.value as typeof paperType)} className={INPUT_CLS}>
+              <option value="Conference">Conference</option>
+              <option value="Journal">Journal</option>
+              <option value="Book Chapter">Book Chapter</option>
+              <option value="Patent">Patent</option>
+              <option value="Preprint">Preprint</option>
+            </select>
+            <select value={paperStatus} onChange={(e) => setPaperStatus(e.target.value as typeof paperStatus)} className={INPUT_CLS}>
+              <option value="Submitted">Submitted</option>
+              <option value="Under Review">Under Review</option>
+              <option value="Accepted">Accepted</option>
+              <option value="Published">Published</option>
+            </select>
+          </div>
+          <input value={paperDoi} onChange={(e) => setPaperDoi(e.target.value)} placeholder="DOI / Publication Link (optional)" className={INPUT_CLS} />
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-[11px] uppercase text-on-surface-muted">Published / Expected Date</span>
+            <input type="date" value={paperDate} onChange={(e) => setPaperDate(e.target.value)} className={INPUT_CLS} />
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setPaperModalOpen(false)} className={BTN_OUTLINE}>Cancel</button>
+            <button type="submit" disabled={savingPaper} className={BTN_PRIMARY}>
+              {savingPaper ? 'Submitting...' : 'Submit for Verification'}
+            </button>
+          </div>
+        </form>
+      </Modal>
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         title="Delete Uploaded PDF?"

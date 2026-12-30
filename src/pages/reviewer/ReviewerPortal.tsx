@@ -69,6 +69,8 @@ import {
   getEnrichedStudents,
   getEnrichedTeams,
   getSubmissionExportUrl,
+  reviewOtherDeptMemberRequest,
+  reviewPaperPublication,
   reviewProjectRequest,
   reviewSubmission,
   saveAttendance,
@@ -2426,25 +2428,25 @@ export function ReviewerPortal() {
               <EmptyState icon={<UserCheck className="w-5 h-5" />} title="No students available" description="Students assigned to you will appear here for attendance." />
             ) : (
               <Card className="p-4 flex flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className={`flex-1 min-w-0 p-3 rounded-md border flex flex-wrap items-center justify-between gap-2 ${
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className={`w-full sm:flex-1 min-w-0 p-3 rounded-md border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
                     isReviewDateToday
                       ? 'bg-success-container/60 border-success/25 text-on-success-container'
                       : 'bg-warning-container/60 border-warning/30 text-on-warning-container'
                   }`}>
-                    <div className="flex items-center gap-2 text-body-sm">
-                      <Calendar className="w-4 h-4 shrink-0" />
-                      <span>
+                    <div className="flex items-start sm:items-center gap-2 text-body-sm min-w-0">
+                      <Calendar className="w-4 h-4 shrink-0 mt-0.5 sm:mt-0" />
+                      <span className="min-w-0">
                         {stages.find((s) => s.id === effectiveAttStageId)?.name ?? 'Review'} •{' '}
                         <strong>{formatDate(effectiveAttDate)}</strong>
                         {!isReviewDateToday && ' — Attendance can only be marked on the scheduled review date.'}
                       </span>
                     </div>
-                    <Badge tone={isReviewDateToday ? 'success' : 'warning'}>
+                    <Badge tone={isReviewDateToday ? 'success' : 'warning'} className="self-start sm:self-center">
                       {isReviewDateToday ? 'Open Today' : 'Locked Until Review Date'}
                     </Badge>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button type="button" onClick={() => setAttEditing(false)} className={BTN_OUTLINE}>
                       Back to Cards
                     </button>
@@ -2459,31 +2461,26 @@ export function ReviewerPortal() {
                   </div>
                 </div>
 
-                {targetStudents.map(({ student, teamId, teamLabel }) => {
-                  const cur = attDrafts[student.id] ?? { status: 'present' as AttendanceStatus, remarks: '' };
-                  const canMark = isReviewDateToday && Boolean(teamId);
-                  return (
-                    <div key={student.id} className="p-3.5 rounded-md bg-surface-canvas border border-outline-subtle flex flex-wrap items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-label text-body-md font-bold text-on-surface truncate">{student.student_name}</p>
-                        <p className="font-mono text-[11px] text-primary">
-                          {student.roll_number} {teamLabel ? `• ${teamLabel}` : ''}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                        {!teamId ? (
-                          <Badge tone="neutral">No Team Yet</Badge>
-                        ) : (
-                          <>
-                            <input
-                              type="text"
-                              disabled={!canMark}
-                              value={cur.remarks}
-                              onChange={(e) => setAttDrafts((prev) => ({ ...prev, [student.id]: { ...cur, remarks: e.target.value } }))}
-                              placeholder="Remarks (optional)"
-                              className="px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-[12px] w-full sm:w-44 disabled:opacity-60"
-                            />
-                            {(['present', 'absent', 'excused'] as AttendanceStatus[]).map((st) => {
+                {(() => {
+                  const renderAttRow = ({ student, teamId, teamLabel }: (typeof targetStudents)[number]) => {
+                    const cur = attDrafts[student.id] ?? { status: 'present' as AttendanceStatus, remarks: '' };
+                    const canMark = isReviewDateToday && Boolean(teamId);
+                    return (
+                      <div key={student.id} className="p-3.5 rounded-md bg-surface-canvas border border-outline-subtle flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-label text-body-md font-bold text-on-surface truncate">{student.student_name}</p>
+                            {student.is_external_dept && <Badge tone="warning">{student.department}</Badge>}
+                          </div>
+                          <p className="font-mono text-[11px] text-primary">
+                            {student.roll_number} {teamLabel ? `• ${teamLabel}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                          {!teamId ? (
+                            <Badge tone="neutral">No Team Yet</Badge>
+                          ) : (
+                            (['present', 'absent', 'excused'] as AttendanceStatus[]).map((st) => {
                               const active = cur.status === st;
                               const cls =
                                 st === 'present' ? 'bg-success text-on-success' : st === 'absent' ? 'bg-error text-on-error' : 'bg-warning text-on-warning';
@@ -2498,13 +2495,36 @@ export function ReviewerPortal() {
                                   {st}
                                 </button>
                               );
-                            })}
-                          </>
+                            })
+                          )}
+                        </div>
+                      </div>
+                    );
+                  };
+
+                  if (attMode === 'review') {
+                    const itStudents = targetStudents.filter((t) => !t.student.is_external_dept);
+                    const otherDeptStudents = targetStudents.filter((t) => t.student.is_external_dept);
+                    return (
+                      <div className="flex flex-col gap-3">
+                        {itStudents.map(renderAttRow)}
+                        {otherDeptStudents.length > 0 && (
+                          <div className="pt-3 border-t border-outline-subtle flex flex-col gap-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="font-label text-[11px] uppercase tracking-wider text-primary">
+                                Other Department Students ({otherDeptStudents.length})
+                              </p>
+                              <Badge tone="warning">External Dept</Badge>
+                            </div>
+                            {otherDeptStudents.map(renderAttRow)}
+                          </div>
                         )}
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  }
+
+                  return <div className="flex flex-col gap-2.5">{targetStudents.map(renderAttRow)}</div>;
+                })()}
               </Card>
             )}
           </div>
@@ -3465,17 +3485,146 @@ export function ReviewerPortal() {
             <div className="flex flex-col gap-2">
               <p className="font-label text-[11px] uppercase text-on-surface-muted">Members</p>
               {viewingTeam.members.map((m) => (
-                <div key={m.student.id} className="p-3 rounded-md bg-surface-canvas border border-outline-subtle flex items-center justify-between">
-                  <div>
-                    <p className="font-label text-body-sm font-bold text-on-surface">{m.student.student_name}</p>
-                    <p className="font-mono text-[11px] text-primary">{m.student.roll_number} • {m.student.email}</p>
+                <div key={m.student.id} className="p-3 rounded-md bg-surface-canvas border border-outline-subtle flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="font-label text-body-sm font-bold text-on-surface">{m.student.student_name}</p>
+                      {m.student.is_external_dept && <Badge tone="warning">{m.student.department}</Badge>}
+                    </div>
+                    <p className="font-mono text-[11px] text-primary break-all mt-0.5">{m.student.roll_number} • {m.student.email}</p>
                   </div>
-                  <Badge tone={m.membership.is_leader ? 'primary' : 'neutral'}>
+                  <Badge tone={m.membership.is_leader ? 'primary' : 'neutral'} className="shrink-0">
                     {m.membership.is_leader ? 'Leader' : 'Member'}
                   </Badge>
                 </div>
               ))}
             </div>
+
+            {(() => {
+              const extReqs = (db.other_dept_member_requests ?? []).filter((r) => r.team_id === viewingTeam.team.id);
+              const teamPapers = (db.paper_publications ?? []).filter((p) => p.team_id === viewingTeam.team.id);
+              return (
+                <>
+                  {extReqs.length > 0 && (
+                    <div className="flex flex-col gap-2 pt-2 border-t border-outline-subtle">
+                      <p className="font-label text-[11px] uppercase text-primary">Other-Department Member Requests ({extReqs.length})</p>
+                      {extReqs.map((req) => (
+                        <div key={req.id} className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-label text-body-sm font-bold text-on-surface">{req.student_name} ({req.roll_number})</span>
+                            <Badge tone={req.status === 'approved' ? 'success' : req.status === 'rejected' ? 'error' : 'warning'}>{req.status}</Badge>
+                          </div>
+                          <p className="font-body text-[12px] text-on-surface-muted">
+                            Dept: <strong>{req.department}</strong> • Sem {req.semester}{req.section ? ` • Sec ${req.section}` : ''}
+                          </p>
+                          {(req.email || req.phone) && (
+                            <p className="font-mono text-[11px] text-primary break-all">{[req.email, req.phone].filter(Boolean).join(' • ')}</p>
+                          )}
+                          {req.status === 'pending' && (
+                            <div className="flex flex-wrap gap-2 justify-end">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (!projectRemarks.trim()) {
+                                    notify('Enter remarks in the box above before rejecting.', 'error');
+                                    return;
+                                  }
+                                  try {
+                                    await reviewOtherDeptMemberRequest(req.id, 'rejected', projectRemarks);
+                                    setProjectRemarks('');
+                                    await refresh();
+                                    notify('Other-department request rejected.', 'info');
+                                  } catch (err) {
+                                    notify(err instanceof Error ? err.message : 'Failed.', 'error');
+                                  }
+                                }}
+                                className="px-3 py-1 rounded-full bg-error-container text-error font-label text-[11px]"
+                              >
+                                Reject
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await reviewOtherDeptMemberRequest(req.id, 'approved', projectRemarks);
+                                    setProjectRemarks('');
+                                    await refresh();
+                                    notify(`Approved ${req.student_name} (${req.department})!`, 'success');
+                                  } catch (err) {
+                                    notify(err instanceof Error ? err.message : 'Failed.', 'error');
+                                  }
+                                }}
+                                className="px-3 py-1 rounded-full bg-success text-on-success font-label text-[11px]"
+                              >
+                                Approve Member
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {teamPapers.length > 0 && (
+                    <div className="flex flex-col gap-2 pt-2 border-t border-outline-subtle">
+                      <p className="font-label text-[11px] uppercase text-primary">Paper Publications ({teamPapers.length})</p>
+                      {teamPapers.map((p) => (
+                        <div key={p.id} className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-label text-body-sm font-bold text-on-surface">{p.paper_title}</span>
+                            <Badge tone={p.verification_status === 'verified' ? 'success' : p.verification_status === 'rejected' ? 'error' : 'warning'}>
+                              {p.verification_status === 'verified' ? 'Verified' : p.verification_status === 'rejected' ? 'Rejected' : 'Pending'}
+                            </Badge>
+                          </div>
+                          <p className="font-body text-[12px] text-on-surface-muted">{p.journal_or_conference} • {p.publication_type} ({p.publication_status})</p>
+                          {p.doi_or_link && <p className="font-mono text-[11px] text-primary break-all">{p.doi_or_link}</p>}
+                          {p.verification_status !== 'verified' && (
+                            <div className="flex flex-wrap gap-2 justify-end">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (!projectRemarks.trim()) {
+                                    notify('Enter remarks in the box above before rejecting.', 'error');
+                                    return;
+                                  }
+                                  try {
+                                    await reviewPaperPublication(session, p.id, viewingTeam.team.id, 'rejected', projectRemarks);
+                                    setProjectRemarks('');
+                                    await refresh();
+                                    notify('Paper publication rejected with remarks.', 'info');
+                                  } catch (err) {
+                                    notify(err instanceof Error ? err.message : 'Failed.', 'error');
+                                  }
+                                }}
+                                className="px-3 py-1 rounded-full bg-error-container text-error font-label text-[11px]"
+                              >
+                                Reject Paper
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await reviewPaperPublication(session, p.id, viewingTeam.team.id, 'verified', projectRemarks);
+                                    setProjectRemarks('');
+                                    await refresh();
+                                    notify('Paper publication verified!', 'success');
+                                  } catch (err) {
+                                    notify(err instanceof Error ? err.message : 'Failed.', 'error');
+                                  }
+                                }}
+                                className="px-3 py-1 rounded-full bg-success text-on-success font-label text-[11px]"
+                              >
+                                Verify Paper
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
         )}
       </Modal>

@@ -60,6 +60,7 @@ export interface Student {
   batch: string;
   account_status: AccountStatus;
   must_change_password: boolean;
+  is_external_dept?: boolean;
   source_order?: number | null;
   created_at: string;
   updated_at: string;
@@ -387,6 +388,43 @@ export interface MaintenanceAllowedUser {
   created_at: string;
 }
 
+export interface OtherDeptMemberRequest {
+  id: string;
+  team_id: string;
+  requested_by: string;
+  student_name: string;
+  roll_number: string;
+  department: string;
+  email: string;
+  phone: string;
+  semester: number;
+  section: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewer_remarks: string;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_student_id: string | null;
+  created_at: string;
+}
+
+export interface PaperPublication {
+  id: string;
+  team_id: string;
+  submitted_by: string | null;
+  paper_title: string;
+  journal_or_conference: string;
+  publication_type: 'Journal' | 'Conference' | 'Book Chapter' | 'Patent' | 'Preprint';
+  publication_status: 'Submitted' | 'Under Review' | 'Accepted' | 'Published';
+  doi_or_link: string;
+  published_date: string | null;
+  verification_status: 'pending_verification' | 'verified' | 'rejected';
+  reviewer_remarks: string;
+  verified_by: string | null;
+  verified_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface PortalDatabase {
   profiles: Profile[];
   reviewers: Reviewer[];
@@ -413,6 +451,8 @@ export interface PortalDatabase {
   portal_settings: PortalSetting[];
   maintenance_settings?: MaintenanceSettings[];
   maintenance_allowed_users?: MaintenanceAllowedUser[];
+  other_dept_member_requests?: OtherDeptMemberRequest[];
+  paper_publications?: PaperPublication[];
 }
 
 export interface AuthSession {
