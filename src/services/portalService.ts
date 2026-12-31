@@ -16,6 +16,7 @@ import type {
   PriorityLevel,
   Profile,
   Reviewer,
+  ReviewStage,
   SchedulePublicationStatus,
   Student,
   SubmissionStatus,
@@ -275,7 +276,13 @@ export async function fetchPortalDatabase(): Promise<PortalDatabase> {
     if (results[idx].error) {
       console.warn(`[Supabase] Query skipped or restricted for "${t}":`, results[idx].error?.message);
     }
-    db[t] = results[idx].data ?? [];
+    const rows = results[idx].data ?? [];
+    if (t === 'reviewers') {
+      (rows as Reviewer[]).sort((a, b) =>
+        a.faculty_id.localeCompare(b.faculty_id, undefined, { numeric: true, sensitivity: 'base' })
+      );
+    }
+    db[t] = rows;
   });
   return db as unknown as PortalDatabase;
 }
@@ -352,10 +359,13 @@ export function getEnrichedStudents(db: PortalDatabase): EnrichedStudent[] {
 }
 
 export function getEnrichedReviewers(db: PortalDatabase): EnrichedReviewer[] {
-  return db.reviewers
+  return [...db.reviewers]
+    .sort((a, b) => a.faculty_id.localeCompare(b.faculty_id, undefined, { numeric: true, sensitivity: 'base' }))
     .filter((reviewer) => {
       const prof = db.profiles.find((p) => p.auth_user_id === reviewer.auth_user_id);
-      return !prof || prof.role === 'reviewer';
+      if (!prof) return true;
+      const roles = prof.authorized_roles && prof.authorized_roles.length > 0 ? prof.authorized_roles : [prof.role];
+      return prof.role === 'reviewer' || roles.includes('reviewer');
     })
     .map((reviewer) => {
       const assignedStudentsCount = db.students.filter((s) => s.reviewer_id === reviewer.id).length;
@@ -589,7 +599,8 @@ export async function createReviewStage(payload: {
   max_marks: number;
   default_deadline: string | null;
   description?: string;
-}): Promise<void> {
+  criteriaSplits?: Array<{ criterion_key: string; label: string; max_marks: number }>;
+}): Promise<ReviewStage> {
   const { data: stage, error } = await supabase
     .from('review_stages')
     .insert({
@@ -604,17 +615,25 @@ export async function createReviewStage(payload: {
     })
     .select('*')
     .single();
-  if (error) throw new Error(error.message);
+  if (error || !stage) throw new Error(error?.message ?? 'Unable to create review stage.');
 
-  if (stage) {
-    await supabase.from('evaluation_criteria').insert({
+  const splits =
+    payload.criteriaSplits && payload.criteriaSplits.length > 0
+      ? payload.criteriaSplits
+      : [{ criterion_key: 'overall_assessment', label: 'Overall Assessment', max_marks: payload.max_marks }];
+
+  const { error: critErr } = await supabase.from('evaluation_criteria').insert(
+    splits.map((c, idx) => ({
       stage_id: stage.id,
-      criterion_key: 'overall_assessment',
-      label: 'Overall Assessment',
-      max_marks: payload.max_marks,
-      sort_order: 1,
-    });
-  }
+      criterion_key: c.criterion_key,
+      label: c.label.trim() || `Criterion ${idx + 1}`,
+      max_marks: Number(c.max_marks),
+      sort_order: idx + 1,
+    }))
+  );
+  if (critErr) throw new Error(critErr.message);
+
+  return stage as ReviewStage;
 }
 
 export async function deleteReviewStage(stageId: string): Promise<void> {
@@ -1574,7 +1593,24 @@ export async function adminUpdateProfileRole(
   authUserId: string,
   role: 'admin' | 'coordinator' | 'reviewer'
 ): Promise<void> {
-  const { error } = await supabase.from('profiles').update({ role }).eq('auth_user_id', authUserId);
+  const { error } = await supabase
+    .from('profiles')
+    .update({ role, authorized_roles: [role] })
+    .eq('auth_user_id', authUserId);
+  if (error) throw new Error(error.message);
+}
+
+export async function adminUpdateProfileRoles(
+  authUserId: string,
+  authorizedRoles: Array<'admin' | 'coordinator' | 'reviewer'>
+): Promise<void> {
+  const unique = Array.from(new Set(authorizedRoles));
+  if (unique.length === 0) throw new Error('At least one role must remain assigned.');
+  const primaryRole = unique.includes('reviewer') ? 'reviewer' : unique[0];
+  const { error } = await supabase
+    .from('profiles')
+    .update({ role: primaryRole, authorized_roles: unique })
+    .eq('auth_user_id', authUserId);
   if (error) throw new Error(error.message);
 }
 

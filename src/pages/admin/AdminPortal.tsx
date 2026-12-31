@@ -76,7 +76,7 @@ import {
   adminToggleGlobalFormationLock,
   adminToggleTeamLock,
   adminToggleUserActive,
-  adminUpdateProfileRole,
+  adminUpdateProfileRoles,
   adminUpdateStageConfig,
   adminUpdateTeamCapacity,
   createProject,
@@ -959,13 +959,19 @@ export function AdminPortal() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredReviewers.map((r) => {
                 const prof = db.profiles.find((p) => p.auth_user_id === r.reviewer.auth_user_id);
-                const curRole = prof?.role ?? 'reviewer';
+                const curRoles: Array<'reviewer' | 'coordinator' | 'admin'> =
+                  prof?.authorized_roles && prof.authorized_roles.length > 0
+                    ? (prof.authorized_roles.filter((x): x is 'reviewer' | 'coordinator' | 'admin' => x !== 'student'))
+                    : [((prof?.role && prof.role !== 'student' ? prof.role : 'reviewer') as 'reviewer' | 'coordinator' | 'admin')];
                 return (
                   <Card key={r.reviewer.id} className="p-4 sm:p-5 flex flex-col justify-between gap-3">
                     <div className="flex flex-col gap-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <h2 className="font-headline text-title-md text-on-surface truncate">{r.reviewer.faculty_name}</h2>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h2 className="font-headline text-title-md text-on-surface truncate">{r.reviewer.faculty_name}</h2>
+                            {curRoles.length > 1 && <Badge tone="success">Multi-Role ({curRoles.length})</Badge>}
+                          </div>
                           <p className="font-body text-[12px] text-on-surface-muted truncate">{r.reviewer.email}</p>
                         </div>
                         <Badge tone="primary" mono>{r.reviewer.faculty_id}</Badge>
@@ -975,7 +981,7 @@ export function AdminPortal() {
                       </p>
                       <div className="flex flex-wrap gap-1.5 pt-1">
                         {(['reviewer', 'coordinator', 'admin'] as const).map((roleOption) => {
-                          const isSelected = curRole === roleOption;
+                          const isSelected = curRoles.includes(roleOption);
                           const label =
                             roleOption === 'reviewer'
                               ? 'Faculty / Reviewer'
@@ -986,20 +992,32 @@ export function AdminPortal() {
                             <button
                               key={roleOption}
                               type="button"
-                              disabled={!r.reviewer.auth_user_id || isSelected}
+                              disabled={!r.reviewer.auth_user_id}
                               onClick={async () => {
                                 if (!r.reviewer.auth_user_id) return;
+                                const nextRoles = isSelected
+                                  ? curRoles.filter((x) => x !== roleOption)
+                                  : [...curRoles, roleOption];
+                                if (nextRoles.length === 0) {
+                                  notify('At least one role must remain assigned.', 'info');
+                                  return;
+                                }
                                 try {
-                                  await adminUpdateProfileRole(r.reviewer.auth_user_id, roleOption);
+                                  await adminUpdateProfileRoles(r.reviewer.auth_user_id, nextRoles);
                                   await refresh();
-                                  notify(`${r.reviewer.faculty_name} assigned as ${label}.`, 'success');
+                                  notify(
+                                    isSelected
+                                      ? `Removed ${label} role from ${r.reviewer.faculty_name}.`
+                                      : `Added ${label} role to ${r.reviewer.faculty_name}.`,
+                                    'success'
+                                  );
                                 } catch (err) {
                                   notify(err instanceof Error ? err.message : 'Role update failed.', 'error');
                                 }
                               }}
                               className={`inline-flex items-center gap-1 px-3 py-1 rounded-full font-label text-[11px] transition-colors ${
                                 isSelected
-                                  ? 'bg-primary text-on-primary shadow-xs'
+                                  ? 'bg-primary text-on-primary shadow-xs hover:bg-primary/90'
                                   : 'bg-surface-canvas border border-outline text-on-surface-muted hover:border-primary hover:text-primary'
                               }`}
                             >

@@ -145,11 +145,40 @@ export function CoordinatorPortal() {
     stage_number: number;
     criteriaSplits: Array<{ key: string; label: string; max_marks: number }>;
   } | null>(null);
-  const [addStageOpen, setAddStageOpen] = useState(false);
-  const [newStageName, setNewStageName] = useState('');
-  const [newStageSubtitle, setNewStageSubtitle] = useState('');
-  const [newStageMax, setNewStageMax] = useState(50);
-  const [newStageDeadline, setNewStageDeadline] = useState('');
+  const [createReviewModal, setCreateReviewModal] = useState<{
+    name: string;
+    subtitle: string;
+    max_marks: number;
+    criteriaSplits: Array<{ key: string; label: string; max_marks: number }>;
+    scheduledDate: string;
+    startTime: string;
+    endTime: string;
+    venue: string;
+    instructions: string;
+  } | null>(null);
+  const [savingNewReview, setSavingNewReview] = useState(false);
+
+  const openCreateReviewModal = () => {
+    const nextNum = stages.length > 0 ? Math.max(...stages.map((s) => s.stage_number)) + 1 : 0;
+    const defaultMax = 50;
+    setCreateReviewModal({
+      name: `${nextNum}th Review`,
+      subtitle: '',
+      max_marks: defaultMax,
+      criteriaSplits: [
+        { key: 'feasibility', label: 'Feasibility', max_marks: 10 },
+        { key: 'proposed_methodology', label: 'Proposed Methodology', max_marks: 10 },
+        { key: 'background', label: 'Background', max_marks: 10 },
+        { key: 'literature_survey', label: 'Literature Survey', max_marks: 10 },
+        { key: 'reference_paper', label: 'Reference Paper', max_marks: 10 },
+      ],
+      scheduledDate: new Date().toISOString().slice(0, 10),
+      startTime: '09:00 AM',
+      endTime: '12:00 PM',
+      venue: 'Design Thinking Lab',
+      instructions: '',
+    });
+  };
 
   const students = useMemo(() => (db ? getEnrichedStudents(db) : []), [db]);
   const reviewers = useMemo(() => (db ? getEnrichedReviewers(db) : []), [db]);
@@ -610,14 +639,7 @@ export function CoordinatorPortal() {
             actions={
               <button
                 type="button"
-                onClick={() => {
-                  const nextNum = stages.length > 0 ? Math.max(...stages.map((s) => s.stage_number)) + 1 : 0;
-                  setNewStageName(`${nextNum}th Review`);
-                  setNewStageSubtitle('');
-                  setNewStageMax(50);
-                  setNewStageDeadline('');
-                  setAddStageOpen(true);
-                }}
+                onClick={openCreateReviewModal}
                 className={BTN_PRIMARY}
               >
                 <Plus className="w-4 h-4" /> Add Review Stage
@@ -643,42 +665,27 @@ export function CoordinatorPortal() {
                   </div>
                   <div className="pt-2.5 border-t border-outline-subtle flex items-center justify-between gap-2">
                     <span className="font-mono text-[11px] text-on-surface-muted">{formatDate(s.default_deadline)}</span>
-                    <div className="flex items-center gap-1.5">
-                      {(() => {
-                        const hasSchedule = db.review_schedules.some((sch) => sch.stage_id === s.id);
-                        return hasSchedule ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditingStageModal({
-                                id: s.id,
-                                name: s.name,
-                                subtitle: s.subtitle,
-                                max_marks: s.max_marks,
-                                default_deadline: s.default_deadline ? s.default_deadline.slice(0, 10) : '',
-                                stage_number: s.stage_number,
-                                criteriaSplits: critList.map((c) => ({
-                                  key: c.key,
-                                  label: c.label,
-                                  max_marks: Number(c.max_marks ?? 0),
-                                })),
-                              })
-                            }
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-container text-primary font-label text-[11px] hover:bg-primary hover:text-on-primary transition-colors"
-                          >
-                            <Pencil className="w-3 h-3" /> Edit Splits
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setActiveView('schedules')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-[11px]"
-                          >
-                            Schedule First →
-                          </button>
-                        );
-                      })()}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingStageModal({
+                          id: s.id,
+                          name: s.name,
+                          subtitle: s.subtitle,
+                          max_marks: s.max_marks,
+                          default_deadline: s.default_deadline ? s.default_deadline.slice(0, 10) : '',
+                          stage_number: s.stage_number,
+                          criteriaSplits: critList.map((c) => ({
+                            key: c.key,
+                            label: c.label,
+                            max_marks: Number(c.max_marks ?? 0),
+                          })),
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-container text-primary font-label text-[11px] hover:bg-primary hover:text-on-primary transition-colors"
+                    >
+                      <Pencil className="w-3 h-3" /> Edit Splits
+                    </button>
                   </div>
                 </Card>
               );
@@ -697,14 +704,7 @@ export function CoordinatorPortal() {
             actions={
               <button
                 type="button"
-                onClick={() => {
-                  const nextNum = stages.length > 0 ? Math.max(...stages.map((s) => s.stage_number)) + 1 : 0;
-                  setNewStageName(`${nextNum}th Review`);
-                  setNewStageSubtitle('');
-                  setNewStageMax(50);
-                  setNewStageDeadline('');
-                  setAddStageOpen(true);
-                }}
+                onClick={openCreateReviewModal}
                 className={BTN_PRIMARY}
               >
                 <Plus className="w-4 h-4" /> Add Extra Schedule
@@ -1118,64 +1118,119 @@ export function CoordinatorPortal() {
         </div>
       )}
 
-      {/* ==================== UPLOADED FILES (Reviewer-Wise + ZIP + Clickable Hyperlinks) ==================== */}
+      {/* ==================== UPLOADED FILES (Reviewer-Wise + Missing Slots + ZIP + Clickable Hyperlinks) ==================== */}
       {activeView === 'submissions' && (() => {
         const cleanSegment = (s: string) => s.replace(/[<>:"/\\|?*]+/g, '_').trim() || 'Unknown';
-        const filteredSubs = db.submissions.filter((sub) => {
-          if (subStatusFilter !== 'ALL' && sub.status !== subStatusFilter) return false;
-          const tm = teams.find((t) => t.team.id === sub.team_id);
-          const revId = tm?.reviewer?.id ?? tm?.team.assigned_reviewer_id ?? 'UNASSIGNED';
-          if (reviewerFilter !== 'ALL' && revId !== reviewerFilter) return false;
+        const targetStages = subStageId ? stages.filter((s) => s.id === subStageId) : stages;
+
+        type SlotItem = {
+          key: string;
+          teamId: string;
+          teamLabel: string;
+          teamName: string;
+          stageId: string;
+          stageName: string;
+          stageNumber: number;
+          isPublished: boolean;
+          docLabel: string;
+          sub: (typeof db.submissions)[number] | null;
+        };
+
+        const finalizedTeams = teams.filter((t) => t.team.is_finalized);
+        const allSlots: SlotItem[] = [];
+        finalizedTeams.forEach((tm) => {
+          const rev = tm.reviewer ?? (tm.team.assigned_reviewer_id ? db.reviewers.find((r) => r.id === tm.team.assigned_reviewer_id) ?? null : null);
+          const revId = rev?.id ?? 'UNASSIGNED';
+          if (reviewerFilter !== 'ALL' && revId !== reviewerFilter) return;
+
+          targetStages.forEach((stg) => {
+            const isPublished = rev
+              ? db.review_schedules.some((sch) => sch.reviewer_id === rev.id && sch.stage_id === stg.id && sch.status === 'published')
+              : false;
+            const reqDocs = stg.required_files && stg.required_files.length > 0 ? stg.required_files : ['Review PDF'];
+            const teamStageSubs = db.submissions.filter((s) => s.team_id === tm.team.id && s.stage_id === stg.id);
+
+            reqDocs.forEach((docLabel) => {
+              const matched =
+                teamStageSubs.find((s) => s.document_label === docLabel) ??
+                (docLabel.replace(/\s*\((required|optional)\)\s*$/i, '').trim().toLowerCase() === 'review pdf' && teamStageSubs.length === 1
+                  ? teamStageSubs[0]
+                  : null);
+              allSlots.push({
+                key: `${tm.team.id}-${stg.id}-${docLabel}`,
+                teamId: tm.team.id,
+                teamLabel: tm.team.final_team_id ?? tm.team.team_code,
+                teamName: tm.team.team_name,
+                stageId: stg.id,
+                stageName: stg.name,
+                stageNumber: stg.stage_number,
+                isPublished,
+                docLabel,
+                sub: matched ?? null,
+              });
+            });
+          });
+        });
+
+        const verifiedCount = allSlots.filter((x) => x.sub?.status === 'verified').length;
+        const pendingCount = allSlots.filter((x) => x.sub?.status === 'pending_verification').length;
+        const rejectedCount = allSlots.filter((x) => x.sub?.status === 'resubmission_requested').length;
+        const missingSlotCount = allSlots.filter((x) => !x.sub).length;
+
+        const filteredSlots = allSlots.filter((slot) => {
+          if (subStatusFilter === 'missing' && slot.sub !== null) return false;
+          if (subStatusFilter !== 'ALL' && subStatusFilter !== 'missing' && slot.sub?.status !== subStatusFilter) return false;
           const q = subSearch.trim().toLowerCase();
           if (!q) return true;
+          const tm = teams.find((t) => t.team.id === slot.teamId);
           return (
-            sub.file_name.toLowerCase().includes(q) ||
-            (tm?.team.team_name ?? '').toLowerCase().includes(q) ||
-            (tm?.project?.project_code ?? '').toLowerCase().includes(q) ||
-            (tm?.reviewer?.faculty_name ?? '').toLowerCase().includes(q)
+            slot.docLabel.toLowerCase().includes(q) ||
+            (slot.sub?.file_name ?? '').toLowerCase().includes(q) ||
+            slot.teamName.toLowerCase().includes(q) ||
+            slot.teamLabel.toLowerCase().includes(q) ||
+            (tm?.reviewer?.faculty_name ?? '').toLowerCase().includes(q) ||
+            (tm?.reviewer?.faculty_id ?? '').toLowerCase().includes(q)
           );
         });
 
-        type StageBucket = { stageName: string; stageNumber: number; isPublished: boolean; subs: typeof filteredSubs };
+        const filteredSubs = filteredSlots.map((s) => s.sub).filter((s): s is NonNullable<typeof s> => Boolean(s));
+
+        type StageBucket = { stageName: string; stageNumber: number; isPublished: boolean; slots: SlotItem[] };
         type TeamBucket = { teamId: string; teamLabel: string; teamName: string; stages: Map<string, StageBucket> };
         type ReviewerBucket = { reviewerKey: string; reviewerName: string; facultyId: string; teams: Map<string, TeamBucket> };
 
         const reviewerMap = new Map<string, ReviewerBucket>();
-        filteredSubs.forEach((sub) => {
-          const tm = teams.find((t) => t.team.id === sub.team_id);
+        filteredSlots.forEach((slot) => {
+          const tm = teams.find((t) => t.team.id === slot.teamId);
           const rev = tm?.reviewer ?? (tm?.team.assigned_reviewer_id ? db.reviewers.find((r) => r.id === tm.team.assigned_reviewer_id) ?? null : null);
           const revKey = rev?.id ?? 'UNASSIGNED';
           const revName = rev?.faculty_name ?? 'Unassigned Reviewer';
-          const facId = rev?.faculty_id ?? '—';
+          const facId = rev?.faculty_id ?? 'ZZZ';
 
           if (!reviewerMap.has(revKey)) {
             reviewerMap.set(revKey, { reviewerKey: revKey, reviewerName: revName, facultyId: facId, teams: new Map() });
           }
           const revBucket = reviewerMap.get(revKey)!;
 
-          const teamLabel = tm?.team.final_team_id ?? tm?.team.team_code ?? sub.team_id;
-          const teamName = tm?.team.team_name ?? 'Team';
-          if (!revBucket.teams.has(sub.team_id)) {
-            revBucket.teams.set(sub.team_id, { teamId: sub.team_id, teamLabel, teamName, stages: new Map() });
+          if (!revBucket.teams.has(slot.teamId)) {
+            revBucket.teams.set(slot.teamId, { teamId: slot.teamId, teamLabel: slot.teamLabel, teamName: slot.teamName, stages: new Map() });
           }
-          const teamBucket = revBucket.teams.get(sub.team_id)!;
+          const teamBucket = revBucket.teams.get(slot.teamId)!;
 
-          const stg = stages.find((s) => s.id === sub.stage_id);
-          const isPublished = rev
-            ? db.review_schedules.some((sch) => sch.reviewer_id === rev.id && sch.stage_id === sub.stage_id && sch.status === 'published')
-            : false;
-          if (!teamBucket.stages.has(sub.stage_id)) {
-            teamBucket.stages.set(sub.stage_id, {
-              stageName: stg?.name ?? 'Review',
-              stageNumber: stg?.stage_number ?? 99,
-              isPublished,
-              subs: [],
+          if (!teamBucket.stages.has(slot.stageId)) {
+            teamBucket.stages.set(slot.stageId, {
+              stageName: slot.stageName,
+              stageNumber: slot.stageNumber,
+              isPublished: slot.isPublished,
+              slots: [],
             });
           }
-          teamBucket.stages.get(sub.stage_id)!.subs.push(sub);
+          teamBucket.stages.get(slot.stageId)!.slots.push(slot);
         });
 
-        const reviewerGroups = Array.from(reviewerMap.values()).sort((a, b) => a.reviewerName.localeCompare(b.reviewerName));
+        const reviewerGroups = Array.from(reviewerMap.values()).sort((a, b) =>
+          a.facultyId.localeCompare(b.facultyId, undefined, { numeric: true, sensitivity: 'base' })
+        );
 
         const handleDownloadZip = async () => {
           if (filteredSubs.length === 0) {
@@ -1300,10 +1355,14 @@ export function CoordinatorPortal() {
           <div className="flex flex-col gap-4">
             <SectionHeader
               eyebrow="Reviewer-Wise Signed Review Sheets"
-              title={`Uploaded Files (${filteredSubs.length})`}
-              subtitle="Organized by Reviewer → Team ID → Published Review → Uploaded PDFs."
+              title={`Uploaded Files (${filteredSlots.length})`}
+              subtitle="Track uploaded & missing required PDFs by Reviewer → Team ID → Review Stage."
               actions={
                 <>
+                  <select value={subStageId} onChange={(e) => setSubStageId(e.target.value)} className="w-full sm:w-auto px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
+                    <option value="">All Reviews</option>
+                    {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </select>
                   <select value={reviewerFilter} onChange={(e) => setReviewerFilter(e.target.value)} className="w-full sm:w-auto px-3 py-1.5 border border-outline rounded-md bg-surface font-body text-body-sm">
                     <option value="ALL">All Reviewers</option>
                     {reviewers.map((r) => <option key={r.reviewer.id} value={r.reviewer.id}>{r.reviewer.faculty_id} — {r.reviewer.faculty_name}</option>)}
@@ -1313,6 +1372,7 @@ export function CoordinatorPortal() {
                     <option value="verified">Verified</option>
                     <option value="pending_verification">Pending</option>
                     <option value="resubmission_requested">Rejected</option>
+                    <option value="missing">Missing</option>
                   </select>
                   <button type="button" disabled={exportingDocs !== null} onClick={() => void handleDownloadZip()} className={BTN_PRIMARY}>
                     {exportingDocs && <AppBrandLoader variant="export" overlay />}
@@ -1328,6 +1388,24 @@ export function CoordinatorPortal() {
                 </>
               }
             />
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <Card className="p-3.5 flex items-center justify-between">
+                <span className="font-label text-[11px] uppercase text-on-surface-muted">Verified</span>
+                <Badge tone="success" mono>{verifiedCount}</Badge>
+              </Card>
+              <Card className="p-3.5 flex items-center justify-between">
+                <span className="font-label text-[11px] uppercase text-on-surface-muted">Pending</span>
+                <Badge tone="primary" mono>{pendingCount}</Badge>
+              </Card>
+              <Card className="p-3.5 flex items-center justify-between">
+                <span className="font-label text-[11px] uppercase text-on-surface-muted">Rejected</span>
+                <Badge tone="error" mono>{rejectedCount}</Badge>
+              </Card>
+              <Card className="p-3.5 flex items-center justify-between">
+                <span className="font-label text-[11px] uppercase text-on-surface-muted">Missing</span>
+                <Badge tone="warning" mono>{missingSlotCount}</Badge>
+              </Card>
+            </div>
             <input
               type="search"
               value={subSearch}
@@ -1343,17 +1421,17 @@ export function CoordinatorPortal() {
                 {reviewerGroups.map((revGroup) => {
                   const teamBuckets = Array.from(revGroup.teams.values()).sort((a, b) => a.teamLabel.localeCompare(b.teamLabel));
                   const totalRevDocs = teamBuckets.reduce(
-                    (sum, tb) => sum + Array.from(tb.stages.values()).reduce((s2, sb) => s2 + sb.subs.length, 0),
+                    (sum, tb) => sum + Array.from(tb.stages.values()).reduce((s2, sb) => s2 + sb.slots.length, 0),
                     0
                   );
                   return (
                     <Card key={revGroup.reviewerKey} className="p-4 sm:p-5 flex flex-col gap-4">
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-outline-subtle">
                         <div className="flex items-center gap-2.5">
-                          <Badge tone="primary" mono>{revGroup.facultyId}</Badge>
+                          <Badge tone="primary" mono>{revGroup.facultyId === 'ZZZ' ? '—' : revGroup.facultyId}</Badge>
                           <h2 className="font-headline text-headline-md text-on-surface">{revGroup.reviewerName}</h2>
                         </div>
-                        <Badge tone="neutral">{teamBuckets.length} Team(s) • {totalRevDocs} File(s)</Badge>
+                        <Badge tone="neutral">{teamBuckets.length} Team(s) • {totalRevDocs} Slot(s)</Badge>
                       </div>
 
                       <div className="flex flex-col gap-3">
@@ -1377,23 +1455,41 @@ export function CoordinatorPortal() {
 
                                   {subViewMode === 'card' ? (
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                                      {sb.subs.map((sub) => (
-                                        <div key={sub.id} className="p-3 rounded-lg bg-surface border border-outline-subtle flex flex-wrap items-center justify-between gap-2">
-                                          <div className="min-w-0">
-                                            <p className="font-label text-[11px] uppercase text-on-surface-muted">{sub.document_label}</p>
-                                            <p className="font-mono text-[12px] text-primary font-medium truncate">{sub.file_name}</p>
-                                            <p className="font-body text-[11px] text-on-surface-muted">{formatDateTime(sub.uploaded_at)}</p>
+                                      {sb.slots.map((slot) => {
+                                        const sub = slot.sub;
+                                        return (
+                                          <div
+                                            key={slot.key}
+                                            className={`p-3 rounded-lg border flex flex-wrap items-center justify-between gap-2 ${
+                                              sub ? 'bg-surface border-outline-subtle' : 'bg-warning-container/20 border-warning/30'
+                                            }`}
+                                          >
+                                            <div className="min-w-0">
+                                              <p className="font-label text-[11px] uppercase text-on-surface-muted">{slot.docLabel}</p>
+                                              <p className="font-mono text-[12px] text-primary font-medium truncate">
+                                                {sub ? sub.file_name : 'Not uploaded yet'}
+                                              </p>
+                                              {sub && (
+                                                <p className="font-body text-[11px] text-on-surface-muted">{formatDateTime(sub.uploaded_at)}</p>
+                                              )}
+                                            </div>
+                                            <div className="flex items-center gap-2 shrink-0">
+                                              {!sub ? (
+                                                <Badge tone="warning">Missing</Badge>
+                                              ) : (
+                                                <>
+                                                  <Badge tone={sub.status === 'verified' ? 'success' : sub.status === 'resubmission_requested' ? 'error' : 'warning'}>
+                                                    {sub.status === 'pending_verification' ? 'Pending' : sub.status.replace(/_/g, ' ')}
+                                                  </Badge>
+                                                  <button type="button" onClick={() => void openPdfPreview(sub.file_path, sub.file_name)} className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-surface border border-outline text-primary font-label text-[11px] hover:bg-primary-container">
+                                                    <Eye className="w-3.5 h-3.5" /> Preview
+                                                  </button>
+                                                </>
+                                              )}
+                                            </div>
                                           </div>
-                                          <div className="flex items-center gap-2 shrink-0">
-                                            <Badge tone={sub.status === 'verified' ? 'success' : sub.status === 'resubmission_requested' ? 'error' : 'warning'}>
-                                              {sub.status === 'pending_verification' ? 'Pending' : sub.status.replace(/_/g, ' ')}
-                                            </Badge>
-                                            <button type="button" onClick={() => void openPdfPreview(sub.file_path, sub.file_name)} className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-surface border border-outline text-primary font-label text-[11px] hover:bg-primary-container">
-                                              <Eye className="w-3.5 h-3.5" /> Preview
-                                            </button>
-                                          </div>
-                                        </div>
-                                      ))}
+                                        );
+                                      })}
                                     </div>
                                   ) : (
                                     <div className="overflow-x-auto rounded-lg border border-outline-subtle bg-surface">
@@ -1407,16 +1503,33 @@ export function CoordinatorPortal() {
                                           </tr>
                                         </thead>
                                         <tbody className="divide-y divide-outline-subtle">
-                                          {sb.subs.map((sub) => (
-                                            <tr key={sub.id}>
-                                              <td className="px-3 py-2 font-body text-[12px]">{sub.document_label}</td>
-                                              <td className="px-3 py-2 font-mono text-[12px] text-primary">{sub.file_name}</td>
-                                              <td className="px-3 py-2"><Badge tone={sub.status === 'verified' ? 'success' : sub.status === 'resubmission_requested' ? 'error' : 'warning'}>{sub.status.replace(/_/g, ' ')}</Badge></td>
-                                              <td className="px-3 py-2 text-right">
-                                                <button type="button" onClick={() => void openPdfPreview(sub.file_path, sub.file_name)} className="font-label text-label-sm text-primary hover:underline">Preview</button>
-                                              </td>
-                                            </tr>
-                                          ))}
+                                          {sb.slots.map((slot) => {
+                                            const sub = slot.sub;
+                                            return (
+                                              <tr key={slot.key}>
+                                                <td className="px-3 py-2 font-body text-[12px]">{slot.docLabel}</td>
+                                                <td className="px-3 py-2 font-mono text-[12px] text-primary">
+                                                  {sub ? sub.file_name : <span className="text-on-surface-muted italic">Not uploaded yet</span>}
+                                                </td>
+                                                <td className="px-3 py-2">
+                                                  {!sub ? (
+                                                    <Badge tone="warning">Missing</Badge>
+                                                  ) : (
+                                                    <Badge tone={sub.status === 'verified' ? 'success' : sub.status === 'resubmission_requested' ? 'error' : 'warning'}>
+                                                      {sub.status === 'pending_verification' ? 'Pending' : sub.status.replace(/_/g, ' ')}
+                                                    </Badge>
+                                                  )}
+                                                </td>
+                                                <td className="px-3 py-2 text-right">
+                                                  {sub ? (
+                                                    <button type="button" onClick={() => void openPdfPreview(sub.file_path, sub.file_name)} className="font-label text-label-sm text-primary hover:underline">Preview</button>
+                                                  ) : (
+                                                    <span className="font-body text-[11px] text-on-surface-muted">—</span>
+                                                  )}
+                                                </td>
+                                              </tr>
+                                            );
+                                          })}
                                         </tbody>
                                       </table>
                                     </div>
@@ -1442,40 +1555,185 @@ export function CoordinatorPortal() {
       {activeView === 'profile' && <ProfilePage />}
       {activeView === 'support' && <SupportTicketsPage initialTicketId={focusedTicketId} />}
 
-      {/* Add Review Stage Modal */}
-      <Modal open={addStageOpen} onClose={() => setAddStageOpen(false)} title="Add New Review Stage" subtitle="Add an additional review stage and configure its mark splits.">
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
+      {/* Unified Create Review + Mark Split + Common Schedule Modal */}
+      <Modal
+        open={Boolean(createReviewModal)}
+        onClose={() => setCreateReviewModal(null)}
+        title={createReviewModal ? `Create ${createReviewModal.name || 'New Review'}` : 'Create Review'}
+        subtitle="Configure review details, mark split-up, and common schedule (save as draft or publish)."
+        maxWidth="max-w-xl"
+      >
+        {createReviewModal && (() => {
+          const splitSum = createReviewModal.criteriaSplits.reduce((acc, c) => acc + Number(c.max_marks || 0), 0);
+          const exceedsMax = splitSum > createReviewModal.max_marks;
+          const handleCreateWithSchedule = async (publish: boolean) => {
+            if (!createReviewModal.name.trim() || !createReviewModal.subtitle.trim()) {
+              notify('Enter review stage name and subtitle.', 'error');
+              return;
+            }
+            if (exceedsMax) {
+              notify(`Split-up sum (${splitSum}) cannot exceed max marks (${createReviewModal.max_marks}).`, 'error');
+              return;
+            }
+            setSavingNewReview(true);
             try {
               const nextNum = stages.length > 0 ? Math.max(...stages.map((s) => s.stage_number)) + 1 : 0;
-              await createReviewStage({
+              const created = await createReviewStage({
                 stage_number: nextNum,
-                name: newStageName,
-                subtitle: newStageSubtitle,
-                max_marks: newStageMax,
-                default_deadline: newStageDeadline || null,
+                name: createReviewModal.name,
+                subtitle: createReviewModal.subtitle,
+                max_marks: createReviewModal.max_marks,
+                default_deadline: createReviewModal.scheduledDate || null,
+                criteriaSplits: createReviewModal.criteriaSplits.map((c) => ({
+                  criterion_key: c.key,
+                  label: c.label,
+                  max_marks: Number(c.max_marks),
+                })),
               });
-              setAddStageOpen(false);
+              await saveCommonScheduleForAllReviewers(session, db, {
+                stageId: created.id,
+                scheduledDate: createReviewModal.scheduledDate,
+                startTime: createReviewModal.startTime,
+                endTime: createReviewModal.endTime,
+                venue: createReviewModal.venue,
+                instructions: createReviewModal.instructions,
+                publish,
+              });
+              setCreateReviewModal(null);
               await refresh();
-              notify(`Added "${newStageName}"!`, 'success');
+              notify(
+                publish
+                  ? `${createReviewModal.name} created & common schedule published!`
+                  : `${createReviewModal.name} created & schedule saved as draft.`,
+                'success'
+              );
             } catch (err) {
-              notify(err instanceof Error ? err.message : 'Unable to add review stage.', 'error');
+              notify(err instanceof Error ? err.message : 'Unable to create review.', 'error');
+            } finally {
+              setSavingNewReview(false);
             }
-          }}
-          className="flex flex-col gap-3"
-        >
-          <input required value={newStageName} onChange={(e) => setNewStageName(e.target.value)} placeholder="Stage Name (e.g., 4th Review) *" className={INPUT_CLS} />
-          <input required value={newStageSubtitle} onChange={(e) => setNewStageSubtitle(e.target.value)} placeholder="Subtitle (e.g., Final Demo & Viva) *" className={INPUT_CLS} />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input type="number" min={1} required value={newStageMax} onChange={(e) => setNewStageMax(Number(e.target.value))} placeholder="Fixed Max Marks" className={INPUT_CLS} />
-            <input type="date" value={newStageDeadline} onChange={(e) => setNewStageDeadline(e.target.value)} className={INPUT_CLS} />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setAddStageOpen(false)} className={BTN_OUTLINE}>Cancel</button>
-            <button type="submit" className={BTN_PRIMARY}>Add Review Stage</button>
-          </div>
-        </form>
+          };
+
+          return (
+            <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] uppercase text-on-surface-muted">Review Name *</span>
+                  <input required value={createReviewModal.name} onChange={(e) => setCreateReviewModal({ ...createReviewModal, name: e.target.value })} placeholder="4th Review" className={INPUT_CLS} />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] uppercase text-on-surface-muted">Subtitle *</span>
+                  <input required value={createReviewModal.subtitle} onChange={(e) => setCreateReviewModal({ ...createReviewModal, subtitle: e.target.value })} placeholder="Final Demo & Viva" className={INPUT_CLS} />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] uppercase text-on-surface-muted">Max Marks</span>
+                  <input type="number" min={1} required value={createReviewModal.max_marks} onChange={(e) => setCreateReviewModal({ ...createReviewModal, max_marks: Number(e.target.value) || 0 })} className={INPUT_CLS} />
+                </label>
+              </div>
+
+              <div className="p-3 rounded-lg bg-surface-canvas border border-outline-subtle flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-label text-[11px] uppercase text-primary">Marks Split-Up</span>
+                  <div className="flex items-center gap-2">
+                    <Badge tone={exceedsMax ? 'error' : 'success'} mono>Sum: {splitSum} / {createReviewModal.max_marks}</Badge>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextIdx = createReviewModal.criteriaSplits.length + 1;
+                        setCreateReviewModal({
+                          ...createReviewModal,
+                          criteriaSplits: [
+                            ...createReviewModal.criteriaSplits,
+                            { key: `criterion_${Date.now().toString(36)}_${nextIdx}`, label: `Criterion ${nextIdx}`, max_marks: 0 },
+                          ],
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-container text-primary font-label text-[11px]"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add Split
+                    </button>
+                  </div>
+                </div>
+                <div className="divide-y divide-outline-subtle max-h-40 overflow-y-auto">
+                  {createReviewModal.criteriaSplits.map((c, idx) => (
+                    <div key={c.key} className="flex items-center justify-between py-1.5 gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={c.label}
+                        onChange={(e) => setCreateReviewModal({
+                          ...createReviewModal,
+                          criteriaSplits: createReviewModal.criteriaSplits.map((item, i) => (i === idx ? { ...item, label: e.target.value } : item)),
+                        })}
+                        className="flex-1 min-w-[130px] px-2.5 py-1 rounded-md border border-outline bg-surface font-body text-body-sm"
+                      />
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          max={createReviewModal.max_marks}
+                          value={c.max_marks}
+                          onChange={(e) => {
+                            const val = Math.max(0, Math.min(createReviewModal.max_marks, Number(e.target.value) || 0));
+                            setCreateReviewModal({
+                              ...createReviewModal,
+                              criteriaSplits: createReviewModal.criteriaSplits.map((item, i) => (i === idx ? { ...item, max_marks: val } : item)),
+                            });
+                          }}
+                          className="w-20 px-2 py-1 text-right rounded-md border border-outline bg-surface font-mono text-mono-sm"
+                        />
+                        {createReviewModal.criteriaSplits.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setCreateReviewModal({
+                              ...createReviewModal,
+                              criteriaSplits: createReviewModal.criteriaSplits.filter((_, i) => i !== idx),
+                            })}
+                            className="p-1 rounded-md text-error hover:bg-error-container"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] uppercase text-on-surface-muted">Scheduled Date</span>
+                <input type="date" value={createReviewModal.scheduledDate} onChange={(e) => setCreateReviewModal({ ...createReviewModal, scheduledDate: e.target.value })} className={INPUT_CLS} />
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] uppercase text-on-surface-muted">Start Time</span>
+                  <input value={createReviewModal.startTime} onChange={(e) => setCreateReviewModal({ ...createReviewModal, startTime: e.target.value })} className={INPUT_CLS} />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] uppercase text-on-surface-muted">End Time</span>
+                  <input value={createReviewModal.endTime} onChange={(e) => setCreateReviewModal({ ...createReviewModal, endTime: e.target.value })} className={INPUT_CLS} />
+                </label>
+              </div>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] uppercase text-on-surface-muted">Venue</span>
+                <input value={createReviewModal.venue} onChange={(e) => setCreateReviewModal({ ...createReviewModal, venue: e.target.value })} className={INPUT_CLS} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] uppercase text-on-surface-muted">Instructions</span>
+                <textarea rows={2} value={createReviewModal.instructions} onChange={(e) => setCreateReviewModal({ ...createReviewModal, instructions: e.target.value })} placeholder="Optional instructions..." className={INPUT_CLS} />
+              </label>
+
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
+                <button type="button" disabled={savingNewReview || exceedsMax} onClick={() => void handleCreateWithSchedule(false)} className={BTN_OUTLINE}>
+                  Save Draft
+                </button>
+                <button type="button" disabled={savingNewReview || exceedsMax} onClick={() => void handleCreateWithSchedule(true)} className={BTN_PRIMARY}>
+                  Publish Common Schedule
+                </button>
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
 
       {/* Edit Review Stage & Splits Modal (Coordinator) */}
