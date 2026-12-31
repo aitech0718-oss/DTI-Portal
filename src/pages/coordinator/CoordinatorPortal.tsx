@@ -75,8 +75,7 @@ const COORDINATOR_NAV: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', shortLabel: 'Dashboard', icon: LayoutGrid, keywords: ['home', 'overview'] },
   { id: 'students', label: 'All Students', shortLabel: 'Students', icon: GraduationCap, keywords: ['student', 'roll', 'team formation'] },
   { id: 'teams', label: 'Teams & Projects', shortLabel: 'Teams', icon: Users, keywords: ['team', 'formation', 'project'] },
-  { id: 'reviews', label: 'Review Stages & Marks', icon: CalendarClock, keywords: ['stage', 'splits', 'marks', 'add', 'delete'] },
-  { id: 'schedules', label: 'Common Review Schedule', icon: Calendar, keywords: ['schedule', 'common', 'date'] },
+  { id: 'schedules', label: 'Common Review Schedule', icon: Calendar, keywords: ['schedule', 'common', 'date', 'splits', 'marks'] },
   { id: 'marks-overview', label: 'Marks Overview', shortLabel: 'Marks', icon: Award, keywords: ['marks', 'overview', 'export'] },
   { id: 'attendance', label: 'Attendance', shortLabel: 'Attendance', icon: UserCheck, keywords: ['present', 'absent'] },
   { id: 'submissions', label: 'Uploaded Files', icon: FileText, keywords: ['pdf', 'documents'] },
@@ -629,71 +628,6 @@ export function CoordinatorPortal() {
         </div>
       )}
 
-      {/* ==================== REVIEW STAGES & MARKS (Add / Edit / Delete Stages & Splits) ==================== */}
-      {activeView === 'reviews' && (
-        <div className="flex flex-col gap-4">
-          <SectionHeader
-            eyebrow="Review Configuration"
-            title={`Review Stages & Marks Split-Up (${stages.length})`}
-            subtitle="Configure number of reviews, fixed max marks, and criterion splits uniformly across all reviewers."
-            actions={
-              <button
-                type="button"
-                onClick={openCreateReviewModal}
-                className={BTN_PRIMARY}
-              >
-                <Plus className="w-4 h-4" /> Add Review Stage
-              </button>
-            }
-          />
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            {stages.map((s) => {
-              const critList = getCriteriaForStage(s, db.evaluation_criteria);
-              return (
-                <Card key={s.id} className="p-4 flex flex-col justify-between gap-3">
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="font-headline text-title-md text-on-surface">{s.name}</h2>
-                      <Badge tone="primary" mono>Max {s.max_marks}</Badge>
-                    </div>
-                    <p className="font-body text-[12px] text-on-surface-muted">{s.subtitle || s.description}</p>
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {critList.map((c) => (
-                        <Badge key={c.key} tone="neutral" mono>{c.label}: {c.max_marks ?? s.max_marks}</Badge>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="pt-2.5 border-t border-outline-subtle flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] text-on-surface-muted">{formatDate(s.default_deadline)}</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditingStageModal({
-                          id: s.id,
-                          name: s.name,
-                          subtitle: s.subtitle,
-                          max_marks: s.max_marks,
-                          default_deadline: s.default_deadline ? s.default_deadline.slice(0, 10) : '',
-                          stage_number: s.stage_number,
-                          criteriaSplits: critList.map((c) => ({
-                            key: c.key,
-                            label: c.label,
-                            max_marks: Number(c.max_marks ?? 0),
-                          })),
-                        })
-                      }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-container text-primary font-label text-[11px] hover:bg-primary hover:text-on-primary transition-colors"
-                    >
-                      <Pencil className="w-3 h-3" /> Edit Splits
-                    </button>
-                  </div>
-                </Card>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       {/* ==================== COMMON REVIEW SCHEDULE (One Common Schedule for All Reviewers) ==================== */}
       {activeView === 'schedules' && (
         <div className="flex flex-col gap-4">
@@ -716,20 +650,29 @@ export function CoordinatorPortal() {
               const stageSchedules = db.review_schedules.filter((s) => s.stage_id === stg.id);
               const sample = stageSchedules.find((s) => s.status === 'published') ?? stageSchedules[0] ?? null;
               const publishedCount = stageSchedules.filter((s) => s.status === 'published').length;
+              const critList = getCriteriaForStage(stg, db.evaluation_criteria);
               return (
                 <Card key={stg.id} className="p-4 sm:p-5 flex flex-col justify-between gap-3">
                   <div className="flex flex-col gap-2">
                     <div className="flex items-center justify-between gap-2">
                       <Badge tone="primary">{stg.name}</Badge>
-                      {sample ? (
-                        <Badge tone={publishedCount > 0 ? 'success' : 'warning'}>
-                          {publishedCount > 0 ? 'Published' : 'Draft'}
-                        </Badge>
-                      ) : (
-                        <Badge tone="neutral">Not Scheduled</Badge>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        <Badge tone="neutral" mono>Max {stg.max_marks}</Badge>
+                        {sample ? (
+                          <Badge tone={publishedCount > 0 ? 'success' : 'warning'}>
+                            {publishedCount > 0 ? 'Published' : 'Draft'}
+                          </Badge>
+                        ) : (
+                          <Badge tone="neutral">Not Scheduled</Badge>
+                        )}
+                      </div>
                     </div>
                     <h2 className="font-headline text-title-md text-on-surface">{stg.subtitle}</h2>
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {critList.map((c) => (
+                        <Badge key={c.key} tone="neutral" mono>{c.label}: {c.max_marks ?? stg.max_marks}</Badge>
+                      ))}
+                    </div>
                     {sample ? (
                       <div className="p-3 rounded-xl bg-surface-canvas border border-outline-subtle flex flex-col gap-1">
                         <p className="font-mono text-[12px] font-bold text-on-surface">{formatDate(sample.scheduled_date)}</p>
@@ -763,10 +706,24 @@ export function CoordinatorPortal() {
                     <div className="flex items-center justify-between gap-2">
                       <button
                         type="button"
-                        onClick={() => setActiveView('reviews')}
-                        className="font-label text-[11px] text-primary hover:underline"
+                        onClick={() =>
+                          setEditingStageModal({
+                            id: stg.id,
+                            name: stg.name,
+                            subtitle: stg.subtitle,
+                            max_marks: stg.max_marks,
+                            default_deadline: stg.default_deadline ? stg.default_deadline.slice(0, 10) : '',
+                            stage_number: stg.stage_number,
+                            criteriaSplits: critList.map((c) => ({
+                              key: c.key,
+                              label: c.label,
+                              max_marks: Number(c.max_marks ?? 0),
+                            })),
+                          })
+                        }
+                        className="inline-flex items-center gap-1 font-label text-[11px] text-primary hover:underline"
                       >
-                        Split Marks →
+                        <Pencil className="w-3 h-3" /> Edit Review & Splits
                       </button>
                       {stages.length > 1 && (
                         <button
