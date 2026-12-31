@@ -47,9 +47,32 @@ async function fetchSessionByAuthUser(authUserId: string): Promise<AuthSession |
     supabase.from('reviewers').select('*').eq('auth_user_id', authUserId).maybeSingle(),
   ]);
 
+  const prof = profile as Profile;
+  const rawRoles = Array.isArray(prof.authorized_roles) && prof.authorized_roles.length > 0
+    ? prof.authorized_roles
+    : [prof.role];
+  const authorizedRoles = Array.from(new Set<Profile['role']>([prof.role, ...rawRoles]));
+
+  let activeRole = prof.role;
+  let needsRoleSelection = false;
+  if (authorizedRoles.length > 1) {
+    try {
+      const savedRole = sessionStorage.getItem(`rec_dti_active_role_${authUserId}`) as Profile['role'] | null;
+      if (savedRole && authorizedRoles.includes(savedRole)) {
+        activeRole = savedRole;
+      } else {
+        needsRoleSelection = true;
+      }
+    } catch {
+      needsRoleSelection = true;
+    }
+  }
+
   return {
     auth_user_id: authUserId,
-    user: profile as Profile,
+    user: { ...prof, role: activeRole },
+    authorizedRoles,
+    needsRoleSelection,
     student: (stuRes.data as Student | null) ?? null,
     reviewer: (revRes.data as Reviewer | null) ?? null,
   };

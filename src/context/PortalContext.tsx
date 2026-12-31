@@ -8,9 +8,16 @@ import {
   signInWithIdentifier,
   signOutUser,
 } from '../services/portalService';
-import type { AuthSession, PortalDatabase } from '../types/portal';
+import type { AuthSession, PortalDatabase, UserRole } from '../types/portal';
+import {
+  performExportToExcel,
+  performExportToPDF,
+  registerExportInterceptor,
+  type PendingExportRequest,
+} from '../lib/exportUtils';
 import { PdfPreviewModal, ToastStack, type ToastItem } from '../components/ui/Primitives';
 import { AppBrandLoader } from '../components/shared/AppBrandLoader';
+import { ExportFieldSelectorModal } from '../components/shared/ExportFieldSelectorModal';
 
 interface PortalContextValue {
   session: AuthSession | null;
@@ -23,6 +30,7 @@ interface PortalContextValue {
   refresh: () => Promise<void>;
   login: (identifier: string, password: string) => Promise<AuthSession>;
   logout: () => Promise<void>;
+  switchActiveRole: (role: UserRole) => void;
   notify: (message: string, tone?: 'success' | 'error' | 'info') => void;
   openPdfPreview: (filePath: string, fileName: string) => Promise<void>;
 }
@@ -54,6 +62,12 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [pdfPreview, setPdfPreview] = useState<{ url: string; fileName: string } | null>(null);
+  const [pendingExport, setPendingExport] = useState<PendingExportRequest | null>(null);
+
+  useEffect(() => {
+    registerExportInterceptor((req) => setPendingExport(req));
+    return () => registerExportInterceptor(null);
+  }, []);
 
   const notify = useCallback((message: string, tone: 'success' | 'error' | 'info' = 'success') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -295,6 +309,13 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     setSigningOut(true);
     try {
+      if (session?.auth_user_id) {
+        try {
+          sessionStorage.removeItem(`rec_dti_active_role_${session.auth_user_id}`);
+        } catch {
+          // ignore
+        }
+      }
       await signOutUser(session);
       clearPersistedPages();
       setSession(null);
@@ -303,6 +324,27 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       setSigningOut(false);
     }
   }, [session]);
+
+  const switchActiveRole = useCallback(
+    (role: UserRole) => {
+      setSession((prev) => {
+        if (!prev || !prev.authorizedRoles.includes(role)) return prev;
+        try {
+          sessionStorage.setItem(`rec_dti_active_role_${prev.auth_user_id}`, role);
+        } catch {
+          // ignore
+        }
+        clearPersistedPages();
+        return {
+          ...prev,
+          needsRoleSelection: false,
+          user: { ...prev.user, role },
+        };
+      });
+      void refresh();
+    },
+    [refresh]
+  );
 
   const openPdfPreview = useCallback(
     async (filePath: string, fileName: string) => {
@@ -329,6 +371,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         refresh,
         login,
         logout,
+        switchActiveRole,
         notify,
         openPdfPreview,
       }}
@@ -360,6 +403,31 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         url={pdfPreview?.url ?? null}
         fileName={pdfPreview?.fileName ?? 'document.pdf'}
         onClose={() => setPdfPreview(null)}
+      />
+      <ExportFieldSelectorModal
+        request={pendingExport}
+        onClose={() => setPendingExport(null)}
+        onConfirm={(selectedKeys) => {
+          if (!pendingExport) return;
+          const chosenCols = pendingExport.columns.filter((c) => selectedKeys.includes(c.key));
+          if (pendingExport.kind === 'excel') {
+            performExportToExcel(
+              pendingExport.filename,
+              pendingExport.sheetName ?? 'Sheet1',
+              chosenCols,
+              pendingExport.rows
+            );
+          } else {
+            performExportToPDF(
+              pendingExport.filename,
+              pendingExport.title ?? 'Report',
+              pendingExport.subtitle ?? '',
+              chosenCols,
+              pendingExport.rows
+            );
+          }
+          setPendingExport(null);
+        }}
       />
     </PortalContext.Provider>
   );

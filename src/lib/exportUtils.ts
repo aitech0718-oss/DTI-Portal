@@ -7,7 +7,23 @@ export interface ExportColumn {
   key: string;
 }
 
-export function exportToExcel(
+export interface PendingExportRequest {
+  kind: 'excel' | 'pdf';
+  filename: string;
+  sheetName?: string;
+  title?: string;
+  subtitle?: string;
+  columns: ExportColumn[];
+  rows: Record<string, unknown>[];
+}
+
+let exportInterceptor: ((req: PendingExportRequest) => void) | null = null;
+
+export function registerExportInterceptor(fn: ((req: PendingExportRequest) => void) | null) {
+  exportInterceptor = fn;
+}
+
+export function performExportToExcel(
   filename: string,
   sheetName: string,
   columns: ExportColumn[],
@@ -24,6 +40,19 @@ export function exportToExcel(
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
   XLSX.writeFile(wb, filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`);
+}
+
+export function exportToExcel(
+  filename: string,
+  sheetName: string,
+  columns: ExportColumn[],
+  rows: Record<string, unknown>[]
+) {
+  if (exportInterceptor && columns.length > 1) {
+    exportInterceptor({ kind: 'excel', filename, sheetName, columns, rows });
+    return;
+  }
+  performExportToExcel(filename, sheetName, columns, rows);
 }
 
 let cachedLogoDataUrl: string | null = null;
@@ -48,6 +77,20 @@ if (typeof window !== 'undefined') {
 }
 
 export function exportToPDF(
+  filename: string,
+  title: string,
+  subtitle: string,
+  columns: ExportColumn[],
+  rows: Record<string, unknown>[]
+) {
+  if (exportInterceptor && columns.length > 1) {
+    exportInterceptor({ kind: 'pdf', filename, title, subtitle, columns, rows });
+    return;
+  }
+  performExportToPDF(filename, title, subtitle, columns, rows);
+}
+
+export function performExportToPDF(
   filename: string,
   title: string,
   subtitle: string,

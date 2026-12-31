@@ -19,6 +19,7 @@ export interface Profile {
   id: string;
   auth_user_id: string;
   role: UserRole;
+  authorized_roles?: UserRole[];
   full_name: string;
   email: string;
   phone: string;
@@ -489,6 +490,8 @@ export interface PortalDatabase {
 export interface AuthSession {
   auth_user_id: string;
   user: Profile;
+  authorizedRoles: UserRole[];
+  needsRoleSelection?: boolean;
   student: Student | null;
   reviewer: Reviewer | null;
 }

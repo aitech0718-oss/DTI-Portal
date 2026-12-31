@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AlertCircle, Clock, LogOut, RefreshCcw, Wrench } from 'lucide-react';
 import { PortalProvider, usePortal } from './context/PortalContext';
 import { AppBrandLoader } from './components/shared/AppBrandLoader';
+import { RoleSelectorPage } from './components/shared/RoleSelectorPage';
 import { formatISTDateTime, isUserPermittedDuringMaintenance } from './services/portalService';
 import type { MaintenanceSettings } from './types/portal';
 import { LoginPage } from './pages/LoginPage';
@@ -122,6 +123,10 @@ function PortalRouter() {
 
   if (session.user.must_change_password) {
     return <LoginPage forcePasswordChange />;
+  }
+
+  if (session.authorizedRoles.length > 1 && session.needsRoleSelection) {
+    return <RoleSelectorPage />;
   }
 
   if (!db && !error) {

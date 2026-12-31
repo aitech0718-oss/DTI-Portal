@@ -39,7 +39,7 @@ export function PortalShell({
   onSelectView,
   children,
 }: PortalShellProps) {
-  const { session, db, logout } = usePortal();
+  const { session, db, logout, switchActiveRole } = usePortal();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
@@ -161,8 +161,38 @@ export function PortalShell({
           </nav>
         </div>
 
-        {/* Bottom Logout */}
+        {/* Bottom Role Switcher (multi-role faculty) & Logout */}
         <div className="p-3 border-t border-outline-subtle flex flex-col gap-2">
+          {session && session.authorizedRoles.length > 1 && (
+            <div className={`flex flex-col gap-1.5 ${isNarrow ? 'items-center' : 'px-1 pb-1'}`}>
+              {!isNarrow && (
+                <span className="font-label text-[10px] uppercase tracking-wider text-on-surface-muted px-2">
+                  Switch Workspace
+                </span>
+              )}
+              <div className={`flex ${isNarrow ? 'flex-col gap-1' : 'gap-1.5'}`}>
+                {session.authorizedRoles.map((r) => {
+                  const active = session.user.role === r;
+                  const short = r === 'coordinator' ? 'Coord' : r === 'reviewer' ? 'Rev' : r.slice(0, 3);
+                  return (
+                    <button
+                      key={r}
+                      type="button"
+                      title={`Switch to ${r} workspace`}
+                      onClick={() => switchActiveRole(r)}
+                      className={`${isNarrow ? 'px-2 py-1 text-[10px]' : 'flex-1 px-2.5 py-1.5 text-[11px]'} rounded-full font-label font-bold capitalize transition-colors ${
+                        active
+                          ? 'bg-primary text-on-primary shadow-sm'
+                          : 'bg-primary-container/50 text-primary hover:bg-primary-container'
+                      }`}
+                    >
+                      {isNarrow ? short : r}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <button
             type="button"
             onClick={() => void logout()}
